@@ -8,6 +8,8 @@ import os
 import sqlite3
 import stat
 
+from iskra.storage.private_path import require_private_storage_platform
+
 # Re-export the original public types for existing integrations.
 from iskra.security.credential_store import (
     BrowserSession, CredentialStoreUnavailable, IssuedCredential, LastTenantAdminError,
@@ -24,6 +26,10 @@ class SQLiteCredentialStore(RelationalCredentialStore):
         self.database_path = os.path.abspath(database_path)
         super().__init__(csrf_secret)
         parent = os.path.dirname(self.database_path)
+        try:
+            require_private_storage_platform()
+        except OSError as exc:
+            raise CredentialStoreUnavailable("Private SQLite storage is unsupported on this platform") from exc
         os.makedirs(parent, mode=0o700, exist_ok=True)
         self._initialize()
 
