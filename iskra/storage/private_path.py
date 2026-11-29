@@ -3,6 +3,12 @@ import os
 import stat
 
 
+def require_private_storage_platform():
+    """Fail closed before creating files on unsupported platforms."""
+    if not hasattr(os, "fchmod") or not hasattr(os, "O_NOFOLLOW"):
+        raise OSError("Private SQLite storage requires POSIX permissions; Windows ACL support is not implemented")
+
+
 def ensure_private_parent(database_path):
     """Create a private final parent while rejecting symlinks in every path component.
 
@@ -10,6 +16,7 @@ def ensure_private_parent(database_path):
     prevents ordinary symlink traversal during path preparation; it does not
     eliminate races against an untrusted process that can mutate ancestors.
     """
+    require_private_storage_platform()
     parent = os.path.dirname(os.path.abspath(database_path))
     drive, tail = os.path.splitdrive(parent)
     current = drive + os.sep
