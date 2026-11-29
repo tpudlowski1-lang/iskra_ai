@@ -1,4 +1,4 @@
-﻿import os
+import os
 import sys
 import sqlite3
 import uuid
@@ -111,3 +111,26 @@ def test_untrusted_principal_rejected(private_directory):
 
     with pytest.raises(PermissionError):
         verify_private_acl(private_directory)
+
+
+@pytest.mark.parametrize("path", [
+    r"\\server\share\test.db",
+    r"\\?\F:\test.db",
+    r"F:\test.db:stream",
+    "F:/",
+])
+def test_unsafe_windows_paths(path):
+    from iskra.storage.windows_acl import require_local_ntfs
+
+    with pytest.raises(OSError):
+        require_local_ntfs(path)
+
+
+def test_unprotected_directory_rejected(private_directory):
+    import win32security
+
+    child = private_directory / "inherited"
+    child.mkdir()
+
+    with pytest.raises(PermissionError, match="protected"):
+        verify_private_acl(child)

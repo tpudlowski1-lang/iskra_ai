@@ -100,6 +100,11 @@ def verify_private_acl(path):
         | win32security.DACL_SECURITY_INFORMATION,
     )
 
+    if stat.S_ISDIR(info.st_mode):
+        control, _ = descriptor.GetSecurityDescriptorControl()
+        if not control & win32security.SE_DACL_PROTECTED:
+            raise PermissionError("Directory DACL must be protected")
+
     owner = descriptor.GetSecurityDescriptorOwner()
     allowed = {
         win32security.ConvertSidToStringSid(sid)
