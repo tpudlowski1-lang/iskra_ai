@@ -217,3 +217,27 @@ def verify_sqlite_files(database_path):
         verify_private_acl(candidate)
 
     return database
+
+
+def prepare_private_database(database_path):
+    """Prepare a database inside a dedicated private NTFS directory."""
+    database = reject_unsafe_path(database_path)
+    parent = database.parent
+
+    if parent == Path(parent.anchor):
+        raise OSError("Database requires a dedicated private directory")
+
+    if not parent.exists():
+        create_private_directory(parent)
+
+    verify_private_acl(parent)
+    verify_sqlite_files(database)
+
+    if not database.exists():
+        flags = os.O_CREAT | os.O_EXCL | os.O_RDWR
+        flags |= getattr(os, "O_BINARY", 0)
+        descriptor = os.open(str(database), flags, 0o600)
+        os.close(descriptor)
+
+    verify_sqlite_files(database)
+    return database

@@ -134,3 +134,34 @@ def test_unprotected_directory_rejected(private_directory):
 
     with pytest.raises(PermissionError, match="protected"):
         verify_private_acl(child)
+
+
+def test_prepare_private_database(private_directory):
+    from iskra.storage.windows_acl import prepare_private_database
+
+    database = private_directory / "prepared.db"
+    assert prepare_private_database(database) == database
+    assert database.is_file()
+    verify_sqlite_files(database)
+
+
+def test_prepare_new_private_parent(private_directory):
+    from iskra.storage.windows_acl import prepare_private_database
+
+    database = private_directory / "new" / "prepared.db"
+    assert prepare_private_database(database) == database
+    verify_private_acl(database.parent)
+    verify_sqlite_files(database)
+
+
+def test_prepare_rejects_unprotected_parent(private_directory):
+    from iskra.storage.windows_acl import prepare_private_database
+
+    parent = private_directory / "unprotected"
+    parent.mkdir()
+    database = parent / "rejected.db"
+
+    with pytest.raises(PermissionError):
+        prepare_private_database(database)
+
+    assert not database.exists()
