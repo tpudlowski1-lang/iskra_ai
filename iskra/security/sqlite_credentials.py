@@ -8,7 +8,12 @@ import os
 import sqlite3
 import stat
 
-from iskra.storage.private_path import require_private_storage_platform
+from iskra.storage.private_path import (
+    require_private_storage_platform,
+    experimental_windows_acl_enabled,
+    prepare_experimental_windows_database,
+    verify_experimental_windows_database,
+)
 
 # Re-export the original public types for existing integrations.
 from iskra.security.credential_store import (
@@ -27,10 +32,13 @@ class SQLiteCredentialStore(RelationalCredentialStore):
         super().__init__(csrf_secret)
         parent = os.path.dirname(self.database_path)
         try:
-            require_private_storage_platform()
+            if experimental_windows_acl_enabled():
+                prepare_experimental_windows_database(self.database_path)
+            else:
+                require_private_storage_platform()
+                os.makedirs(parent, mode=0o700, exist_ok=True)
         except OSError as exc:
-            raise CredentialStoreUnavailable("Private SQLite storage is unsupported on this platform") from exc
-        os.makedirs(parent, mode=0o700, exist_ok=True)
+            raise CredentialStoreUnavailable("Private SQLite storage could not be secured") from exc
         self._initialize()
 
     @staticmethod
@@ -41,6 +49,7 @@ class SQLiteCredentialStore(RelationalCredentialStore):
     def _connection(self, tenant_id=None, lock=False, session_digest=None):
         connection = None
         try:
+            verify_experimental_windows_database(self.database_path)
             connection = sqlite3.connect(self.database_path, timeout=10)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout = 10000")
@@ -51,7 +60,7 @@ class SQLiteCredentialStore(RelationalCredentialStore):
                 if lock:
                     connection.execute("BEGIN IMMEDIATE")
                 yield connection
-        except sqlite3.Error as exc:
+        except (sqlite3.Error, OSError) as exc:
             raise CredentialStoreUnavailable("Credential database unavailable") from exc
         finally:
             if connection is not None:
@@ -65,55 +74,61 @@ class SQLiteCredentialStore(RelationalCredentialStore):
         symlinks, special files and files owned by another user before SQLite
         is allowed to open the path.
         """
-        parent = os.path.dirname(self.database_path)
-        filename = os.path.basename(self.database_path)
-        directory_fd = None
-        database_fd = None
-        try:
-            nofollow = getattr(os, "O_NOFOLLOW", None)
-            directory_flag = getattr(os, "O_DIRECTORY", None)
-            if nofollow is None or directory_flag is None:
-                raise OSError("Platform must support O_NOFOLLOW and O_DIRECTORY")
-
-            directory_fd = os.open(
-                parent,
-                os.O_RDONLY | directory_flag | nofollow,
-            )
-            directory_stat = os.fstat(directory_fd)
-            if (not stat.S_ISDIR(directory_stat.st_mode)
-                    or directory_stat.st_uid != self._effective_uid()
-                    or directory_stat.st_mode & 0o077):
-                raise OSError("Credential directory must be owned by the service user and mode 0700")
-
+        if experimental_windows_acl_enabled():
             try:
-                database_fd = os.open(
-                    filename,
-                    os.O_CREAT | os.O_EXCL | os.O_RDWR | nofollow,
-                    0o600,
-                    dir_fd=directory_fd,
-                )
-            except FileExistsError:
-                database_fd = os.open(
-                    filename,
-                    os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | nofollow,
-                    dir_fd=directory_fd,
-                )
+                prepare_experimental_windows_database(self.database_path)
+            except OSError as exc:
+                raise CredentialStoreUnavailable("Windows credential ACL validation failed") from exc
+        else:
+            parent = os.path.dirname(self.database_path)
+            filename = os.path.basename(self.database_path)
+            directory_fd = None
+            database_fd = None
+            try:
+                nofollow = getattr(os, "O_NOFOLLOW", None)
+                directory_flag = getattr(os, "O_DIRECTORY", None)
+                if nofollow is None or directory_flag is None:
+                    raise OSError("Platform must support O_NOFOLLOW and O_DIRECTORY")
 
-            database_stat = os.fstat(database_fd)
-            if (not stat.S_ISREG(database_stat.st_mode)
-                    or database_stat.st_uid != self._effective_uid()
-                    or database_stat.st_nlink != 1):
-                raise OSError("Credential database must be a private regular file owned by the service user")
-            os.fchmod(database_fd, 0o600)
-        except OSError as exc:
-            raise CredentialStoreUnavailable(
-                "Credential database path or permissions could not be secured"
-            ) from exc
-        finally:
-            if database_fd is not None:
-                os.close(database_fd)
-            if directory_fd is not None:
-                os.close(directory_fd)
+                directory_fd = os.open(
+                    parent,
+                    os.O_RDONLY | directory_flag | nofollow,
+                )
+                directory_stat = os.fstat(directory_fd)
+                if (not stat.S_ISDIR(directory_stat.st_mode)
+                        or directory_stat.st_uid != self._effective_uid()
+                        or directory_stat.st_mode & 0o077):
+                    raise OSError("Credential directory must be owned by the service user and mode 0700")
+
+                try:
+                    database_fd = os.open(
+                        filename,
+                        os.O_CREAT | os.O_EXCL | os.O_RDWR | nofollow,
+                        0o600,
+                        dir_fd=directory_fd,
+                    )
+                except FileExistsError:
+                    database_fd = os.open(
+                        filename,
+                        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | nofollow,
+                        dir_fd=directory_fd,
+                    )
+
+                database_stat = os.fstat(database_fd)
+                if (not stat.S_ISREG(database_stat.st_mode)
+                        or database_stat.st_uid != self._effective_uid()
+                        or database_stat.st_nlink != 1):
+                    raise OSError("Credential database must be a private regular file owned by the service user")
+                os.fchmod(database_fd, 0o600)
+            except OSError as exc:
+                raise CredentialStoreUnavailable(
+                    "Credential database path or permissions could not be secured"
+                ) from exc
+            finally:
+                if database_fd is not None:
+                    os.close(database_fd)
+                if directory_fd is not None:
+                    os.close(directory_fd)
 
         try:
             with self._connection() as connection:
