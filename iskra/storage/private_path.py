@@ -42,3 +42,24 @@ def ensure_private_parent(database_path):
         raise OSError("Baza danych nie może znajdować się bezpośrednio w katalogu współdzielonym")
     os.chmod(parent, 0o700)
     return parent
+
+
+def experimental_windows_acl_enabled():
+    return (
+        os.name == "nt"
+        and os.environ.get("ISKRA_EXPERIMENTAL_WINDOWS_ACL") == "1"
+    )
+
+
+def prepare_experimental_windows_database(database_path):
+    if not experimental_windows_acl_enabled():
+        raise OSError("Experimental Windows ACL is disabled")
+
+    from iskra.storage.windows_acl import prepare_private_database
+    return prepare_private_database(database_path)
+
+
+def verify_experimental_windows_database(database_path):
+    if experimental_windows_acl_enabled():
+        from iskra.storage.windows_acl import verify_sqlite_files
+        verify_sqlite_files(database_path)
