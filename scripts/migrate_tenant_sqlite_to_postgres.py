@@ -19,6 +19,11 @@ import sys
 import tempfile
 
 from iskra.storage.sqlite import SQLiteGraphStore
+from iskra.storage.private_path import (
+    experimental_windows_acl_enabled,
+    require_private_storage_platform,
+)
+
 
 
 class MigrationError(RuntimeError):
@@ -39,8 +44,20 @@ def create_private_backup(source_path, backup_dir):
     if not os.path.isfile(source):
         raise FileNotFoundError("Źródłowa baza tenantów nie istnieje")
     destination_dir = os.path.abspath(backup_dir)
-    os.makedirs(destination_dir, mode=0o700, exist_ok=True)
-    os.chmod(destination_dir, 0o700)
+    if experimental_windows_acl_enabled():
+        from iskra.storage.windows_acl import (
+            create_private_directory,
+            verify_private_acl,
+            verify_sqlite_files,
+        )
+        verify_sqlite_files(source)
+        if not os.path.exists(destination_dir):
+            create_private_directory(destination_dir)
+        verify_private_acl(destination_dir)
+    else:
+        require_private_storage_platform()
+        os.makedirs(destination_dir, mode=0o700, exist_ok=True)
+        os.chmod(destination_dir, 0o700)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = os.path.join(
         destination_dir,
@@ -53,10 +70,15 @@ def create_private_backup(source_path, backup_dir):
     )
     os.close(descriptor)
     try:
+        if experimental_windows_acl_enabled():
+            verify_sqlite_files(backup_path)
         with closing(sqlite3.connect(source)) as source_db:
             with closing(sqlite3.connect(backup_path)) as backup_db:
                 source_db.backup(backup_db)
-        os.chmod(backup_path, 0o600)
+        if experimental_windows_acl_enabled():
+            verify_sqlite_files(backup_path)
+        else:
+            os.chmod(backup_path, 0o600)
         return backup_path
     except Exception:
         try:
@@ -157,7 +179,27 @@ def restore_private_backup(backup_path, target_path, expected_sha256):
     if target == source:
         raise MigrationError("Ścieżka docelowa nie może wskazywać pliku kopii")
     directory = os.path.dirname(target)
-    os.makedirs(directory, mode=0o700, exist_ok=True)
+    windows_acl = experimental_windows_acl_enabled()
+
+    if windows_acl:
+        from iskra.storage.windows_acl import (
+            create_private_directory,
+            verify_private_acl,
+            verify_sqlite_files,
+            reject_unsafe_path,
+        )
+        try:
+            reject_unsafe_path(source)
+            reject_unsafe_path(target)
+            verify_sqlite_files(source)
+            if not os.path.exists(directory):
+                create_private_directory(directory)
+            verify_private_acl(directory)
+        except OSError as exc:
+            raise MigrationError("Windows restore ACL validation failed") from exc
+    else:
+        require_private_storage_platform()
+        os.makedirs(directory, mode=0o700, exist_ok=True)
 
     # Open once without following symlinks. Hash, validate and publish the same
     # private staged bytes; do not verify one pathname and later reopen it.
@@ -202,15 +244,32 @@ def restore_private_backup(backup_path, target_path, expected_sha256):
         except sqlite3.DatabaseError as exc:
             raise MigrationError("Plik kopii nie jest poprawną bazą SQLite") from exc
 
-        os.chmod(temporary, 0o600)
-        # Hard-link publication is atomic and never replaces an existing path.
-        os.link(temporary, target)
-        os.unlink(temporary)
-        directory_fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        if windows_acl:
+            import win32file
+            import win32con
+
+            verify_sqlite_files(temporary)
+            reject_unsafe_path(target)
+
+            if os.path.lexists(target):
+                raise FileExistsError(target)
+
+            # Same-volume move, without replacement permission.
+            win32file.MoveFileEx(
+                temporary,
+                target,
+                getattr(win32con, "MOVEFILE_WRITE_THROUGH", 0x00000008),
+            )
+            verify_sqlite_files(target)
+        else:
+            os.chmod(temporary, 0o600)
+            os.link(temporary, target)
+            os.unlink(temporary)
+            directory_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
     except FileExistsError:
         raise MigrationError("Plik docelowy już istnieje; odtwarzanie przerwane bez nadpisania") from None
     finally:
