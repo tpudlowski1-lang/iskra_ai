@@ -33,8 +33,35 @@ def trusted_sids():
     )
 
 
+
+def require_local_ntfs(path):
+    raw = os.fspath(path)
+    drive, tail = os.path.splitdrive(raw)
+
+    if raw.startswith(("\\\\", "//")):
+        raise OSError("Network and device paths rejected")
+
+    if ":" in tail:
+        raise OSError("Alternate data streams rejected")
+
+    absolute = Path(os.path.abspath(raw))
+
+    if not absolute.drive or absolute == Path(absolute.anchor):
+        raise OSError("Invalid private storage path")
+
+    if win32file.GetDriveType(absolute.anchor) != win32con.DRIVE_FIXED:
+        raise OSError("Private storage requires a local fixed drive")
+
+    volume = win32api.GetVolumeInformation(absolute.anchor)
+
+    if volume[4].upper() != "NTFS":
+        raise OSError("Private storage requires NTFS")
+
+    return absolute
+
+
 def reject_unsafe_path(path):
-    path = Path(os.path.abspath(path))
+    path = require_local_ntfs(path)
 
     for component in (*reversed(path.parents), path):
         try:
