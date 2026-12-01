@@ -77,7 +77,7 @@ class IskraConcurrencyTests(unittest.TestCase):
             iskra.DATA_DIR = tmp
             iskra.PLIK_SIECI = os.path.join(tmp, "wiedza.json")
             iskra.SiecNeuronowa()
-            context = multiprocessing.get_context("fork")
+            context = multiprocessing.get_context("spawn" if os.name == "nt" else "fork")
             processes = [
                 context.Process(
                     target=_multiprocess_graph_writer,
