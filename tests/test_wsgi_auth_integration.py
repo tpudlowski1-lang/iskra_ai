@@ -78,7 +78,7 @@ class WsgiAuthenticationIntegrationTests(unittest.TestCase):
 
     def test_legacy_admin_token_and_registry_can_coexist(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = os.path.join(directory, "registry.sqlite3")
+            database = os.path.join(directory, "credentials", "registry.sqlite3")
             issuer = SQLiteCredentialStore(database)
             member = issuer.issue(
                 Principal("member-8", "tenant-amber", frozenset({"member"}))
@@ -104,7 +104,7 @@ class WsgiAuthenticationIntegrationTests(unittest.TestCase):
 
     def test_static_registry_works_alongside_persistent_registry(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = os.path.join(directory, "registry.sqlite3")
+            database = os.path.join(directory, "credentials", "registry.sqlite3")
             token = "static-member-secret"
             static_principal = {
                 "token_sha256": hashlib.sha256(token.encode("utf-8")).hexdigest(),

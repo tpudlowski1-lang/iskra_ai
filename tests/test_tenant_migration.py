@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 from pathlib import Path
 import tempfile
@@ -63,7 +64,7 @@ class TenantMigrationUtilityTests(unittest.TestCase):
         )
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = private_test_directory()
         self.source = os.path.join(self.tmp.name, "source.sqlite3")
         self.backup_dir = os.path.join(self.tmp.name, "private-backups")
         SQLiteGraphStore(self.source, "tenant-alpha").save(make_graph("alpha"))
@@ -75,8 +76,16 @@ class TenantMigrationUtilityTests(unittest.TestCase):
     def test_backup_is_consistent_private_and_hashable(self):
         backup = create_private_backup(self.source, self.backup_dir)
         self.assertTrue(os.path.isfile(backup))
-        self.assertEqual(os.stat(backup).st_mode & 0o777, 0o600)
-        self.assertEqual(os.stat(self.backup_dir).st_mode & 0o777, 0o700)
+        if os.name == "nt":
+            from iskra.storage.windows_acl import (
+                verify_private_acl,
+                verify_sqlite_files,
+            )
+            verify_private_acl(self.backup_dir)
+            verify_sqlite_files(backup)
+        else:
+            self.assertEqual(os.stat(backup).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(self.backup_dir).st_mode & 0o777, 0o700)
         self.assertEqual(len(sha256_file(backup)), 64)
         snapshots = read_tenant_snapshots(backup)
         self.assertEqual(set(snapshots), {"tenant-alpha", "tenant-beta"})
@@ -88,7 +97,11 @@ class TenantMigrationUtilityTests(unittest.TestCase):
         restored = os.path.join(self.tmp.name, "restored", "tenant-store.sqlite3")
         report = restore_private_backup(backup, restored, digest)
         self.assertEqual(report["status"], "restored_verified")
-        self.assertEqual(os.stat(restored).st_mode & 0o777, 0o600)
+        if os.name == "nt":
+            from iskra.storage.windows_acl import verify_sqlite_files
+            verify_sqlite_files(restored)
+        else:
+            self.assertEqual(os.stat(restored).st_mode & 0o777, 0o600)
         self.assertEqual(sha256_file(restored), digest)
         snapshots = read_tenant_snapshots(restored)
         self.assertEqual(set(snapshots), {"tenant-alpha", "tenant-beta"})
@@ -121,7 +134,12 @@ class TenantMigrationUtilityTests(unittest.TestCase):
     def test_restore_rejects_symlink_backup(self):
         backup = create_private_backup(self.source, self.backup_dir)
         link = os.path.join(self.tmp.name, "backup-link.sqlite3")
-        os.symlink(backup, link)
+        try:
+            os.symlink(backup, link)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege unavailable")
+            raise
         restored = os.path.join(self.tmp.name, "restored-from-link.sqlite3")
         with self.assertRaises(MigrationError):
             restore_private_backup(link, restored, sha256_file(backup))
@@ -145,7 +163,7 @@ class TenantMigrationUtilityTests(unittest.TestCase):
         invalid_db = os.path.join(self.tmp.name, "out-of-range.sqlite3")
         SQLiteGraphStore(invalid_db, "tenant-invalid").save(make_graph("valid"))
         import sqlite3
-        with sqlite3.connect(invalid_db) as connection:
+        with closing(sqlite3.connect(invalid_db)) as connection, connection:
             connection.execute("PRAGMA ignore_check_constraints = ON")
             connection.execute(
                 "UPDATE graph_neurons SET weight = 1.5 WHERE tenant_id = ? AND node_id = ?",
@@ -160,7 +178,7 @@ class TenantMigrationUtilityTests(unittest.TestCase):
         invalid_db = os.path.join(self.tmp.name, "foreign-key-invalid.sqlite3")
         SQLiteGraphStore(invalid_db, "tenant-invalid").save(make_graph("valid"))
         import sqlite3
-        with sqlite3.connect(invalid_db) as connection:
+        with closing(sqlite3.connect(invalid_db)) as connection, connection:
             connection.execute("PRAGMA foreign_keys = OFF")
             connection.execute(
                 """
@@ -183,7 +201,7 @@ class TenantMigrationUtilityTests(unittest.TestCase):
         invalid_db = os.path.join(self.tmp.name, "invalid.sqlite3")
         SQLiteGraphStore(invalid_db, "tenant-invalid").save(make_graph("valid"))
         import sqlite3
-        with sqlite3.connect(invalid_db) as connection:
+        with closing(sqlite3.connect(invalid_db)) as connection, connection:
             connection.execute(
                 """
                 INSERT INTO graph_synapses
@@ -234,7 +252,7 @@ class TenantPostgresMigrationTests(unittest.TestCase):
             )
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = private_test_directory()
         self.source = os.path.join(self.tmp.name, "source.sqlite3")
         self.backup_dir = os.path.join(self.tmp.name, "backups")
         self.tenant_a = "mig-a-" + uuid.uuid4().hex
@@ -291,3 +309,35 @@ class TenantPostgresMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def private_test_directory():
+    import os
+    import tempfile
+    from pathlib import Path
+
+    if os.name != "nt":
+        return tempfile.TemporaryDirectory()
+
+    from iskra.storage.windows_acl import create_private_directory
+
+    class PrivateDirectory:
+        def __init__(self):
+            self.root = tempfile.TemporaryDirectory()
+            self.name = str(Path(self.root.name) / "private")
+            create_private_directory(self.name)
+
+        def cleanup(self):
+            self.root.cleanup()
+
+    return PrivateDirectory()
+
+
+def private_test_makedirs(path):
+    import os
+
+    if os.name == "nt":
+        from iskra.storage.windows_acl import create_private_directory
+        create_private_directory(path)
+    else:
+        os.makedirs(path, mode=0o700)

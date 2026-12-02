@@ -29,7 +29,11 @@ class SQLiteCredentialStoreTests(unittest.TestCase):
         with open(self.path, "rb") as handle:
             database = handle.read()
         self.assertNotIn(issued.token.encode(), database)
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        if os.name == "nt":
+            from iskra.storage.windows_acl import verify_sqlite_files
+            verify_sqlite_files(self.path)
+        else:
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
 
     def test_unknown_malformed_and_oversized_tokens_fail_closed(self):
         self.assertIsNone(self.store.authenticate("unknown"))
