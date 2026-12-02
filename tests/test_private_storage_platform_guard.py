@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,14 @@ from unittest.mock import patch
 from iskra.storage.private_path import ensure_private_parent
 
 class PrivateStoragePlatformTests(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {"ISKRA_EXPERIMENTAL_WINDOWS_ACL": "0"},
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
     def test_unsupported_platform_creates_no_directory(self):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / "private" / "store.db"

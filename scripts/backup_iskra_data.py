@@ -9,6 +9,7 @@ discovered recursively.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import ctypes
 import errno
 from datetime import datetime, timezone
@@ -32,6 +33,48 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 
 class BackupError(RuntimeError):
     """Raised when an archive cannot be safely created or restored."""
+
+
+def _private_archive_directory(path):
+    path = Path(path)
+    if os.name == "nt":
+        from iskra.storage.windows_acl import (
+            create_private_directory,
+            verify_private_acl,
+            reject_unsafe_path,
+        )
+        reject_unsafe_path(path)
+        if not path.exists():
+            create_private_directory(path)
+        verify_private_acl(path)
+    else:
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
+
+
+def _private_archive_staging(parent, prefix):
+    if os.name == "nt":
+        import uuid
+        path = Path(parent) / (prefix + uuid.uuid4().hex)
+        return _private_archive_directory(path)
+    path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    os.chmod(path, 0o700)
+    return path
+
+
+def _verify_archive_file(path):
+    if os.name == "nt":
+        from iskra.storage.windows_acl import verify_private_acl
+        verify_private_acl(path)
+    else:
+        os.chmod(path, 0o600)
+
+
+def _private_archive_subdirectories(path):
+    path = Path(path)
+    if os.name == "nt" and not path.exists():
+        _private_archive_subdirectories(path.parent)
+    return _private_archive_directory(path)
 
 
 def _safe_name(name: str) -> str:
@@ -75,7 +118,7 @@ def _sqlite_readonly_uri(path: Path) -> str:
 
 def _validate_sqlite(path: Path) -> None:
     try:
-        with sqlite3.connect(_sqlite_readonly_uri(path), uri=True) as db:
+        with closing(sqlite3.connect(_sqlite_readonly_uri(path), uri=True)) as db:
             result = db.execute("PRAGMA integrity_check").fetchone()
             if not result or result[0] != "ok":
                 raise BackupError("SQLite integrity_check nie przeszedł")
@@ -102,7 +145,7 @@ def _snapshot_resource(resource: dict, destination: Path) -> dict:
     if not os.path.isfile(source):
         raise BackupError(f"Zasób nie jest zwykłym plikiem: {name}")
 
-    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _private_archive_subdirectories(destination.parent)
     if kind == "sqlite":
         try:
             source_db = sqlite3.connect(_sqlite_readonly_uri(Path(source)), uri=True)
@@ -115,8 +158,8 @@ def _snapshot_resource(resource: dict, destination: Path) -> dict:
                 source_db.close()
         except sqlite3.DatabaseError as exc:
             raise BackupError(f"Nie udało się wykonać snapshotu SQLite: {name}") from exc
-        os.chmod(destination, 0o600)
-        with destination.open("rb") as snapshot_file:
+        _verify_archive_file(destination)
+        with destination.open("r+b") as snapshot_file:
             os.fsync(snapshot_file.fileno())
         _validate_sqlite(destination)
     else:
@@ -136,6 +179,7 @@ def _snapshot_resource(resource: dict, destination: Path) -> dict:
             handle.flush()
             os.fsync(handle.fileno())
 
+    _verify_archive_file(destination)
     size = destination.stat().st_size
     if size > MAX_RESOURCE_BYTES:
         raise BackupError(f"Snapshot przekracza limit: {name}")
@@ -160,11 +204,10 @@ def create_archive(resources: list[dict], archive_path: str, *, writes_paused: b
     if len(names) != len(set(names)):
         raise BackupError("Powtórzona logiczna nazwa zasobu")
     target = Path(archive_path).absolute()
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _private_archive_directory(target.parent)
     if target.exists() or target.is_symlink():
         raise BackupError("Plik archiwum już istnieje")
-    staging = Path(tempfile.mkdtemp(prefix=".iskra-backup-", dir=target.parent))
-    os.chmod(staging, 0o700)
+    staging = _private_archive_staging(target.parent, ".iskra-backup-")
     temporary_archive = None
     try:
         entries = []
@@ -195,8 +238,8 @@ def create_archive(resources: list[dict], archive_path: str, *, writes_paused: b
                     archive.write(staging / entry["name"], entry["name"])
         if os.path.getsize(temporary_archive) > MAX_ARCHIVE_BYTES:
             raise BackupError("Archiwum przekracza maksymalny rozmiar")
-        os.chmod(temporary_archive, 0o600)
-        with open(temporary_archive, "rb") as archive_file:
+        _verify_archive_file(temporary_archive)
+        with open(temporary_archive, "r+b") as archive_file:
             os.fsync(archive_file.fileno())
         os.link(temporary_archive, target)
         os.unlink(temporary_archive)
@@ -218,6 +261,24 @@ def create_archive(resources: list[dict], archive_path: str, *, writes_paused: b
 
 def _publish_directory_noreplace(staging: Path, target: Path) -> None:
     """Atomically publish a directory without replacing an existing path."""
+    if os.name == "nt":
+        import win32file
+        from iskra.storage.windows_acl import reject_unsafe_path
+
+        reject_unsafe_path(staging)
+        reject_unsafe_path(target)
+
+        if os.path.lexists(target):
+            raise BackupError("Restore target already exists")
+
+        try:
+            win32file.MoveFileEx(str(staging), str(target), 0x00000008)
+        except Exception as exc:
+            if getattr(exc, "winerror", None) in (80, 183):
+                raise BackupError("Restore target already exists") from exc
+            raise
+        return
+
     renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
     if renameat2 is None:
         raise BackupError("System nie udostępnia atomowej publikacji katalogu bez nadpisania")
@@ -237,9 +298,8 @@ def restore_archive(archive_path: str, target_dir: str) -> dict:
     if target.exists() or target.is_symlink():
         raise BackupError("Katalog docelowy już istnieje — restore nie nadpisuje danych")
     parent = target.parent
-    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    staging = Path(tempfile.mkdtemp(prefix=".iskra-restore-", dir=parent))
-    os.chmod(staging, 0o700)
+    _private_archive_directory(parent)
+    staging = _private_archive_staging(parent, ".iskra-restore-")
     try:
         with _open_regular_nofollow(archive_path) as archive_handle, zipfile.ZipFile(archive_handle, "r") as archive:
             infos = archive.infolist()
@@ -290,7 +350,7 @@ def restore_archive(archive_path: str, target_dir: str) -> dict:
                 if info.file_size != entry["size"]:
                     raise BackupError(f"Niezgodny rozmiar zasobu: {name}")
                 destination = staging / name
-                destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                _private_archive_subdirectories(destination.parent)
                 if info.file_size > MAX_RESOURCE_BYTES:
                     raise BackupError(f"Zasób przekracza limit: {name}")
                 digest = hashlib.sha256()
@@ -306,6 +366,7 @@ def restore_archive(archive_path: str, target_dir: str) -> dict:
                         output.write(chunk)
                     output.flush()
                     os.fsync(output.fileno())
+                _verify_archive_file(destination)
                 if total != entry["size"] or digest.hexdigest() != entry.get("sha256"):
                     raise BackupError(f"Niezgodny rozmiar lub suma SHA-256: {name}")
                 if entry["kind"] == "sqlite":
