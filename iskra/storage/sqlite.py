@@ -10,7 +10,12 @@ import stat
 import time
 from contextlib import contextmanager
 
-from iskra.storage.private_path import ensure_private_parent
+from iskra.storage.private_path import (
+    ensure_private_parent,
+    experimental_windows_acl_enabled,
+    prepare_experimental_windows_database,
+    verify_experimental_windows_database,
+)
 
 
 class SQLiteGraphStore:
@@ -32,6 +37,10 @@ class SQLiteGraphStore:
 
     def _prepare_private_path(self):
         """Create a private directory and reject symlink/non-regular DB paths."""
+        if experimental_windows_acl_enabled():
+            prepare_experimental_windows_database(self.database_path)
+            return
+
         ensure_private_parent(self.database_path)
 
         flags = os.O_CREAT | os.O_RDWR
@@ -60,6 +69,7 @@ class SQLiteGraphStore:
             connection.close()
 
     def _connect(self):
+        verify_experimental_windows_database(self.database_path)
         connection = sqlite3.connect(self.database_path, timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")

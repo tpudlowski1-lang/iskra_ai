@@ -13,7 +13,7 @@ from scripts.manage_credentials import main
 
 class ManageCredentialsCliTests(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = private_test_directory()
         self.database_path = os.path.join(self.temp_dir.name, "credentials.sqlite3")
         self.store = SQLiteCredentialStore(self.database_path)
         self.environment = {
@@ -105,3 +105,35 @@ class ManageCredentialsCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def private_test_directory():
+    import os
+    import tempfile
+    from pathlib import Path
+
+    if os.name != "nt":
+        return tempfile.TemporaryDirectory()
+
+    from iskra.storage.windows_acl import create_private_directory
+
+    class PrivateDirectory:
+        def __init__(self):
+            self.root = tempfile.TemporaryDirectory()
+            self.name = str(Path(self.root.name) / "private")
+            create_private_directory(self.name)
+
+        def cleanup(self):
+            self.root.cleanup()
+
+    return PrivateDirectory()
+
+
+def private_test_makedirs(path):
+    import os
+
+    if os.name == "nt":
+        from iskra.storage.windows_acl import create_private_directory
+        create_private_directory(path)
+    else:
+        os.makedirs(path, mode=0o700)
