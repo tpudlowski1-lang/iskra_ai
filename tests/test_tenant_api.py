@@ -33,7 +33,7 @@ def make_foundation():
 
 class TenantGraphApiTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = private_test_directory()
         self.database = str(Path(self.tmp.name) / "tenant-graphs.sqlite3")
         self.token_a = "tenant-a-high-entropy-test-token"
         self.token_b = "tenant-b-high-entropy-test-token"
@@ -169,3 +169,35 @@ class TenantGraphApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def private_test_directory():
+    import os
+    import tempfile
+    from pathlib import Path
+
+    if os.name != "nt":
+        return tempfile.TemporaryDirectory()
+
+    from iskra.storage.windows_acl import create_private_directory
+
+    class PrivateDirectory:
+        def __init__(self):
+            self.root = tempfile.TemporaryDirectory()
+            self.name = str(Path(self.root.name) / "private")
+            create_private_directory(self.name)
+
+        def cleanup(self):
+            self.root.cleanup()
+
+    return PrivateDirectory()
+
+
+def private_test_makedirs(path):
+    import os
+
+    if os.name == "nt":
+        from iskra.storage.windows_acl import create_private_directory
+        create_private_directory(path)
+    else:
+        os.makedirs(path, mode=0o700)

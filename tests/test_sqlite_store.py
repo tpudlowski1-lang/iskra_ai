@@ -10,7 +10,19 @@ from iskra.storage.sqlite import SQLiteGraphStore
 class SQLiteGraphStoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.db_path = str(Path(self.tmp.name) / "iskra.sqlite3")
+        self.root = Path(self.tmp.name)
+        if os.name == "nt":
+            from iskra.storage.windows_acl import create_private_directory
+            self.root = create_private_directory(self.root / "private")
+        self.db_path = str(self.root / "iskra.sqlite3")
+
+    def create_test_symlink(self, target, link, directory=False):
+        try:
+            os.symlink(target, link, target_is_directory=directory)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege unavailable")
+            raise
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -58,36 +70,40 @@ class SQLiteGraphStoreTests(unittest.TestCase):
 
     def test_database_file_and_parent_directory_are_private(self):
         SQLiteGraphStore(self.db_path, tenant_id="tenant-a")
-        file_mode = stat.S_IMODE(os.stat(self.db_path).st_mode)
-        directory_mode = stat.S_IMODE(os.stat(self.tmp.name).st_mode)
-        self.assertEqual(file_mode, 0o600)
-        self.assertEqual(directory_mode, 0o700)
+        if os.name == "nt":
+            from iskra.storage.windows_acl import verify_sqlite_files
+            verify_sqlite_files(self.db_path)
+        else:
+            file_mode = stat.S_IMODE(os.stat(self.db_path).st_mode)
+            directory_mode = stat.S_IMODE(os.stat(self.root).st_mode)
+            self.assertEqual(file_mode, 0o600)
+            self.assertEqual(directory_mode, 0o700)
 
     def test_symlink_database_path_is_rejected_without_touching_target(self):
-        target = str(Path(self.tmp.name) / "target.sqlite3")
+        target = str(self.root / "target.sqlite3")
         SQLiteGraphStore(target, tenant_id="tenant-a")
         before = os.stat(target).st_mode
-        link = str(Path(self.tmp.name) / "linked.sqlite3")
-        os.symlink(target, link)
+        link = str(self.root / "linked.sqlite3")
+        self.create_test_symlink(target, link)
         with self.assertRaises(OSError):
             SQLiteGraphStore(link, tenant_id="tenant-b")
         self.assertEqual(os.stat(target).st_mode, before)
 
     def test_symlink_parent_directory_is_rejected(self):
-        real_parent = str(Path(self.tmp.name) / "real")
+        real_parent = str(self.root / "real")
         os.mkdir(real_parent)
-        linked_parent = str(Path(self.tmp.name) / "linked")
-        os.symlink(real_parent, linked_parent)
+        linked_parent = str(self.root / "linked")
+        self.create_test_symlink(real_parent, linked_parent, True)
         path = str(Path(linked_parent) / "graph.sqlite3")
         with self.assertRaises(OSError):
             SQLiteGraphStore(path, tenant_id="tenant-a")
         self.assertFalse(os.path.exists(str(Path(real_parent) / "graph.sqlite3")))
 
     def test_symlink_ancestor_is_rejected_before_creating_descendants(self):
-        real_root = Path(self.tmp.name) / "real-root"
+        real_root = self.root / "real-root"
         real_root.mkdir()
-        linked_root = Path(self.tmp.name) / "linked-root"
-        linked_root.symlink_to(real_root, target_is_directory=True)
+        linked_root = self.root / "linked-root"
+        self.create_test_symlink(real_root, linked_root, True)
         database = linked_root / "new-private-dir" / "graph.sqlite3"
         with self.assertRaises(OSError):
             SQLiteGraphStore(str(database), tenant_id="tenant-a")

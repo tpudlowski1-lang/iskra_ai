@@ -12,6 +12,11 @@ try:
 except ImportError:  # pragma: no cover
     fcntl = None
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", os.path.dirname(os.path.dirname(os.path.dirname(__file__)))))
 PLIK_SIECI = os.path.join(DATA_DIR, "wiedza.json")
 
@@ -52,17 +57,38 @@ class SiecNeuronowa:
 
     @contextmanager
     def _file_lock(self):
-        """Serialize read-modify-write cycles between separate server processes."""
+        """Serialize graph transactions across processes."""
         os.makedirs(DATA_DIR, exist_ok=True)
         lock_path = PLIK_SIECI + ".lock"
-        with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+
+        with open(lock_path, "a+b") as lock_handle:
             if fcntl is not None:
                 fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if fcntl is not None:
+                try:
+                    yield
+                finally:
                     fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+
+            elif msvcrt is not None:
+                lock_handle.seek(0)
+                msvcrt.locking(
+                    lock_handle.fileno(),
+                    msvcrt.LK_LOCK,
+                    1,
+                )
+                try:
+                    yield
+                finally:
+                    lock_handle.seek(0)
+                    msvcrt.locking(
+                        lock_handle.fileno(),
+                        msvcrt.LK_UNLCK,
+                        1,
+                    )
+            else:
+                raise OSError(
+                    "Inter-process graph locking is unavailable"
+                )
 
     @staticmethod
     def _bounded_number(value, default=0.5):

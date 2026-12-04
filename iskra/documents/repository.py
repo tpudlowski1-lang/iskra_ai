@@ -8,7 +8,12 @@ import time
 import uuid
 
 from iskra.security.principal import Principal
-from iskra.storage.private_path import ensure_private_parent
+from iskra.storage.private_path import (
+    ensure_private_parent,
+    experimental_windows_acl_enabled,
+    prepare_experimental_windows_database,
+    verify_experimental_windows_database,
+)
 from iskra.documents.parsers import (
     ALLOWED_EXTENSIONS,
     CHUNK_OVERLAP,
@@ -36,6 +41,13 @@ class SQLiteDocumentRepository:
         self._initialize()
 
     def _prepare_private_path(self):
+        if experimental_windows_acl_enabled():
+            try:
+                prepare_experimental_windows_database(self.database_path)
+            except OSError as exc:
+                raise DocumentStorageError("Windows ACL validation failed") from exc
+            return
+
         try:
             ensure_private_parent(self.database_path)
         except OSError as exc:
@@ -60,6 +72,7 @@ class SQLiteDocumentRepository:
     def _connection(self):
         connection = None
         try:
+            verify_experimental_windows_database(self.database_path)
             connection = sqlite3.connect(self.database_path, timeout=30)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys=ON")
@@ -120,7 +133,10 @@ class SQLiteDocumentRepository:
                         tokenize='unicode61'
                     )
                 """)
-            os.chmod(self.database_path, 0o600)
+            if experimental_windows_acl_enabled():
+                verify_experimental_windows_database(self.database_path)
+            else:
+                os.chmod(self.database_path, 0o600)
         except (OSError, sqlite3.Error) as exc:
             raise DocumentStorageError("Nie można zainicjalizować prywatnej bazy dokumentów") from exc
 
