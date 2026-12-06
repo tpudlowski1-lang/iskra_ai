@@ -16,7 +16,7 @@ from security import ApiTokenMiddleware
 
 class BrowserSessionSecurityTests(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = private_test_directory()
         database = os.path.join(self.temp_dir.name, "private", "credentials.sqlite3")
         self.csrf_secret = "test-only-csrf-secret-material-32-bytes-minimum"
         self.store = SQLiteCredentialStore(database, csrf_secret=self.csrf_secret)
@@ -78,7 +78,7 @@ class BrowserSessionSecurityTests(unittest.TestCase):
 
     def test_legacy_plaintext_csrf_column_is_removed_and_sessions_invalidated(self):
         database = os.path.join(self.temp_dir.name, "legacy", "credentials.sqlite3")
-        os.makedirs(os.path.dirname(database), mode=0o700)
+        private_test_makedirs(os.path.dirname(database))
         connection = sqlite3.connect(database)
         connection.execute(
             """
@@ -111,7 +111,7 @@ class BrowserSessionSecurityTests(unittest.TestCase):
 
     def test_legacy_csrf_migration_overwrites_pages_and_truncates_wal(self):
         database = os.path.join(self.temp_dir.name, "legacy-wal", "credentials.sqlite3")
-        os.makedirs(os.path.dirname(database), mode=0o700)
+        private_test_makedirs(os.path.dirname(database))
         connection = sqlite3.connect(database)
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute(
@@ -368,3 +368,35 @@ class BrowserSessionSecurityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def private_test_directory():
+    import os
+    import tempfile
+    from pathlib import Path
+
+    if os.name != "nt":
+        return tempfile.TemporaryDirectory()
+
+    from iskra.storage.windows_acl import create_private_directory
+
+    class PrivateDirectory:
+        def __init__(self):
+            self.root = tempfile.TemporaryDirectory()
+            self.name = str(Path(self.root.name) / "private")
+            create_private_directory(self.name)
+
+        def cleanup(self):
+            self.root.cleanup()
+
+    return PrivateDirectory()
+
+
+def private_test_makedirs(path):
+    import os
+
+    if os.name == "nt":
+        from iskra.storage.windows_acl import create_private_directory
+        create_private_directory(path)
+    else:
+        os.makedirs(path, mode=0o700)

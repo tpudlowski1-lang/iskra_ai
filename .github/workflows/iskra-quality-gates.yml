@@ -3,9 +3,9 @@ name: Iskra unified quality gates
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [iskra-unified-core, refactor/modular-core, security/credential-store-v2, security/wsgi-auth-integration-v1, integration/full-release-candidate-v1, feature/tenant-chat-ui-v1, privacy/tenant-provider-policy-v1, privacy/outbound-prompt-minimization-v1, feature/tenant-account-lifecycle-v1, feature/tenant-admin-console-v1]
+    branches: [iskra-unified-core, refactor/modular-core, security/credential-store-v2, security/wsgi-auth-integration-v1, integration/full-release-candidate-v1, feature/tenant-chat-ui-v1, privacy/tenant-provider-policy-v1, privacy/outbound-prompt-minimization-v1, feature/tenant-account-lifecycle-v1, feature/tenant-admin-console-v1, 'staging/**', fix/staging-polish-intents-20261125]
   push:
-    branches: [refactor/modular-core, storage/postgresql-tenant, integration/full-release-candidate-v1]
+    branches: [refactor/modular-core, storage/postgresql-tenant, integration/full-release-candidate-v1, fix/pr101-staging-ci-trigger]
   workflow_dispatch:
 
 permissions:
@@ -52,6 +52,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          python -m pip install pytest==8.3.5
       - name: Validate browser assistant JavaScript syntax
         run: node --check static/assistant.js
       - name: Exercise browser assistant session race guards
@@ -71,7 +72,47 @@ jobs:
           /usr/lib/postgresql/16/bin/pg_restore --version
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Run complete unit, API, security, storage and concurrency suite
-        run: python -m unittest discover -s tests -p "test_*.py" -v
+        run: python -m pytest tests -v --junitxml=reports/linux.xml
+      - name: Preserve Linux test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-py${{ matrix.python-version }}-junit
+          path: reports/linux.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows-native:
+    name: Windows NTFS ACL and Job Object
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      ISKRA_EXPERIMENTAL_WINDOWS_ACL: "1"
+      ISKRA_TESTING: "true"
+      ENABLE_AUTONOMOUS_LOOP: "false"
+      ISKRA_RATE_LIMIT_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime and native Windows dependencies
+        run: python -m pip install -r requirements.txt -r requirements-windows.txt pytest==8.3.5
+      - name: Run native Windows security tests
+        run: python -m pytest tests/test_windows_acl.py tests/test_windows_job.py -v --junitxml=reports/windows-native.xml
+      - name: Require actual execution of every native security test
+        run: |
+          python -c "import xml.etree.ElementTree as E; r=E.parse('reports/windows-native.xml'); cases=r.findall('.//testcase'); skipped=r.findall('.//testcase/skipped'); assert len(cases)>=27 and not skipped, (len(cases),len(skipped))"
+      - name: Run Windows SQLite and tenant API regressions
+        run: python -m pytest tests/test_private_storage_platform_guard.py tests/test_sqlite_store.py tests/test_sqlite_credentials.py tests/test_credential_store_middleware.py tests/test_manage_credentials.py tests/test_browser_sessions.py tests/test_tenant_api.py tests/test_tenant_storage_factory.py tests/test_tenant_migration.py::TenantMigrationUtilityTests -v -rs --junitxml=reports/windows-integration.xml
+      - name: Preserve Windows test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-py3.12-junit
+          path: reports/*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   dependency-audit:
     name: Dependency vulnerability audit
