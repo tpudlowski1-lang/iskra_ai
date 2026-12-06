@@ -182,6 +182,9 @@ def create_private_directory(path):
         )
 
     descriptor = win32security.SECURITY_DESCRIPTOR()
+    # Elevated Windows tokens may default to the Administrators group.
+    # Explicitly assign the runtime user as owner without broadening the DACL.
+    descriptor.SetSecurityDescriptorOwner(current_user_sid(), False)
     descriptor.SetSecurityDescriptorDacl(True, dacl, False)
     descriptor.SetSecurityDescriptorControl(
         win32security.SE_DACL_PROTECTED,
