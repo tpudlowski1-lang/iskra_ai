@@ -99,6 +99,8 @@ class RouterProvider:
                 if response.ok:
                     return response.json()["choices"][0]["message"]["content"]
                 print(f"LLM {provider}: HTTP {response.status_code}")
+                if 400 <= response.status_code < 500 and response.status_code not in (408, 429):
+                    return None
             except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
                 print(f"LLM {provider}: błąd żądania ({type(exc).__name__}).")
             if attempt + 1 < REQUEST_RETRIES:
@@ -146,6 +148,8 @@ class RouterProvider:
                     data = response.json()
                     return data["candidates"][0]["content"]["parts"][0]["text"]
                 print(f"LLM gemini: HTTP {response.status_code}")
+                if 400 <= response.status_code < 500 and response.status_code not in (408, 429):
+                    return None
             except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
                 print(f"LLM gemini: błąd żądania ({type(exc).__name__}).")
             if attempt + 1 < REQUEST_RETRIES:
