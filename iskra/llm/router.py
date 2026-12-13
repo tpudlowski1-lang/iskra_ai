@@ -39,7 +39,7 @@ class RouterProvider:
             if character != "{":
                 continue
             try:
-                value, _ = decoder.raw_decode(text[index:])
+                value, _ = decoder.raw_decode(text, index)
             except json.JSONDecodeError:
                 continue
             if isinstance(value, dict):
