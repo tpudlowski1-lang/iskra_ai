@@ -40,10 +40,13 @@ class RouterProvider:
                 continue
             try:
                 value, _ = decoder.raw_decode(text[index:])
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError, ValueError):
                 continue
             if isinstance(value, dict):
-                return json.dumps(value, ensure_ascii=False)
+                try:
+                    return json.dumps(value, ensure_ascii=False)
+                except (RecursionError, ValueError):
+                    continue
         return None
 
     @staticmethod
