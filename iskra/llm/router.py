@@ -38,6 +38,30 @@ class RouterProvider:
         for index, character in enumerate(text):
             if character != "{":
                 continue
+            # Bound nesting before entering the native JSON decoder.
+            depth = 0
+            quoted = escaped = False
+            for pos in range(index, len(text)):
+                char = text[pos]
+                if quoted:
+                    if escaped:
+                        escaped = False
+                    elif char == "\\":
+                        escaped = True
+                    elif char == '"':
+                        quoted = False
+                elif char == '"':
+                    quoted = True
+                elif char in "{[":
+                    depth += 1
+                    if depth > 128:
+                        break
+                elif char in "}]":
+                    depth -= 1
+                    if depth == 0:
+                        break
+            if depth != 0:
+                continue
             try:
                 value, _ = decoder.raw_decode(text, idx=index)
             except (json.JSONDecodeError, RecursionError, ValueError):
