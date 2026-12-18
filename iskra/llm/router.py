@@ -126,7 +126,10 @@ class RouterProvider:
             try:
                 response = requests.post(cfg["url"], headers=headers, json=payload, timeout=timeout)
                 if response.ok:
-                    return response.json()["choices"][0]["message"]["content"]
+                    content = response.json()["choices"][0]["message"]["content"]
+                    if not isinstance(content, str) or not content.strip():
+                        raise ValueError("Empty or non-text provider content")
+                    return content
                 print(f"LLM {provider}: HTTP {response.status_code}")
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"LLM {provider}: błąd żądania ({type(exc).__name__}).")
@@ -173,7 +176,10 @@ class RouterProvider:
                 )
                 if response.ok:
                     data = response.json()
-                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                    content = data["candidates"][0]["content"]["parts"][0]["text"]
+                    if not isinstance(content, str) or not content.strip():
+                        raise ValueError("Empty or non-text provider content")
+                    return content
                 print(f"LLM gemini: HTTP {response.status_code}")
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"LLM gemini: błąd żądania ({type(exc).__name__}).")
