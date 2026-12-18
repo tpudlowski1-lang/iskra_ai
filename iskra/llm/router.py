@@ -128,7 +128,7 @@ class RouterProvider:
                 if response.ok:
                     return response.json()["choices"][0]["message"]["content"]
                 print(f"LLM {provider}: HTTP {response.status_code}")
-            except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
+            except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"LLM {provider}: błąd żądania ({type(exc).__name__}).")
             if attempt + 1 < REQUEST_RETRIES:
                 remaining = deadline - time.monotonic()
@@ -175,7 +175,7 @@ class RouterProvider:
                     data = response.json()
                     return data["candidates"][0]["content"]["parts"][0]["text"]
                 print(f"LLM gemini: HTTP {response.status_code}")
-            except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
+            except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
                 print(f"LLM gemini: błąd żądania ({type(exc).__name__}).")
             if attempt + 1 < REQUEST_RETRIES:
                 remaining = deadline - time.monotonic()
