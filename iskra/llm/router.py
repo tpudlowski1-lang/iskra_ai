@@ -68,7 +68,7 @@ class RouterProvider:
                 continue
             if isinstance(value, dict):
                 try:
-                    return json.dumps(value, ensure_ascii=False)
+                    return json.dumps(value, ensure_ascii=False, allow_nan=False)
                 except (RecursionError, ValueError):
                     continue
         return None
