@@ -206,7 +206,7 @@ class RouterProvider:
             if not deployment_allowed:
                 print("LLM: brak providera dozwolonego jednocześnie przez politykę tenant i deployment.")
                 return None
-            order = [self.primary] + [p for p in self.fallbacks if p != self.primary]
+            order = list(dict.fromkeys([self.primary, *self.fallbacks]))
             for name in order:
                 if self._request_timeout(deadline) is None:
                     print("LLM: wyczerpano wspólny limit czasu — przerywam łańcuch providerów.")
