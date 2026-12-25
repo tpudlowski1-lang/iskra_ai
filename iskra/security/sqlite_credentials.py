@@ -330,8 +330,8 @@ class SQLiteCredentialStore:
         if not isinstance(principal, Principal) or principal.tenant_id == "system":
             raise PermissionError("Browser sessions require a tenant Principal")
         if (not isinstance(credential_id, str) or not credential_id
-                or not isinstance(session_token, str) or len(session_token) < 32
-                or not isinstance(csrf_token, str) or len(csrf_token) < 32):
+                or not isinstance(session_token, str) or not 32 <= len(session_token) <= 512
+                or not isinstance(csrf_token, str) or not 32 <= len(csrf_token) <= 512):
             raise ValueError("Invalid browser session material")
         now = time.time()
         expiry = self._timestamp(expires_at, "expires_at")
@@ -415,8 +415,8 @@ class SQLiteCredentialStore:
             return None
 
     def rotate_browser_session_csrf(self, session_token, csrf_token, now=None):
-        if (not isinstance(session_token, str) or not session_token
-                or not isinstance(csrf_token, str) or len(csrf_token) < 32):
+        if (not isinstance(session_token, str) or not 32 <= len(session_token) <= 512
+                or not isinstance(csrf_token, str) or not 32 <= len(csrf_token) <= 512):
             return False
         current = self._timestamp(now, "now")
         if current is None:
