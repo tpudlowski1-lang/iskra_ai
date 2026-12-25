@@ -8,13 +8,118 @@ from psycopg_pool import ConnectionPool, PoolTimeout, TooManyRequests
 from iskra.security.credential_store import CredentialStoreUnavailable, RelationalCredentialStore
 
 
+def _convert_qmark_placeholders(statement):
+    """Convert qmark bind markers without rewriting quoted SQL or comments."""
+    output = []
+    index = 0
+    length = len(statement)
+    block_depth = 0
+    dollar_quote = None
+    state = "normal"
+
+    while index < length:
+        char = statement[index]
+        pair = statement[index:index + 2]
+
+        if state == "single":
+            output.append(char)
+            if char == "\\" and index + 1 < length:
+                index += 1
+                output.append(statement[index])
+            elif char == "'":
+                if index + 1 < length and statement[index + 1] == "'":
+                    index += 1
+                    output.append(statement[index])
+                else:
+                    state = "normal"
+            index += 1
+            continue
+        if state == "double":
+            output.append(char)
+            if char == '"':
+                if index + 1 < length and statement[index + 1] == '"':
+                    index += 1
+                    output.append(statement[index])
+                else:
+                    state = "normal"
+            index += 1
+            continue
+        if state == "line_comment":
+            output.append(char)
+            if char == "\\n":
+                state = "normal"
+            index += 1
+            continue
+        if state == "block_comment":
+            if pair == "/*":
+                block_depth += 1
+                output.append(pair)
+                index += 2
+            elif pair == "*/":
+                block_depth -= 1
+                output.append(pair)
+                index += 2
+                if block_depth == 0:
+                    state = "normal"
+            else:
+                output.append(char)
+                index += 1
+            continue
+        if state == "dollar_quote":
+            if statement.startswith(dollar_quote, index):
+                output.append(dollar_quote)
+                index += len(dollar_quote)
+                state = "normal"
+            else:
+                output.append(char)
+                index += 1
+            continue
+
+        if pair == "--":
+            output.append(pair)
+            index += 2
+            state = "line_comment"
+        elif pair == "/*":
+            output.append(pair)
+            index += 2
+            state = "block_comment"
+            block_depth = 1
+        elif char == "'":
+            output.append(char)
+            index += 1
+            state = "single"
+        elif char == '"':
+            output.append(char)
+            index += 1
+            state = "double"
+        elif char == "$":
+            import re
+            match = re.match(r"\\$[A-Za-z_][A-Za-z0-9_]*\\$|\\$\\$", statement[index:])
+            if match:
+                dollar_quote = match.group(0)
+                output.append(dollar_quote)
+                index += len(dollar_quote)
+                state = "dollar_quote"
+            else:
+                output.append(char)
+                index += 1
+        elif char == "?":
+            output.append("%s")
+            index += 1
+        else:
+            output.append(char)
+            index += 1
+
+    return "".join(output)
+
+
 class _StatementExecutor:
     """Adapt DB-API qmark parameters in the shared, static credential statements."""
     def __init__(self, connection):
         self.connection = connection
 
     def execute(self, statement, parameters=()):
-        return self.connection.execute(statement.replace("?", "%s"), parameters)
+        return self.connection.execute(_convert_qmark_placeholders(statement), parameters)
 
 
 class PostgresCredentialStore(RelationalCredentialStore):
