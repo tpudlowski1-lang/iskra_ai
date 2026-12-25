@@ -45,6 +45,27 @@ class BrowserTokenInputBoundsTests(unittest.TestCase):
         session = self.store.authenticate_browser_session(session_token)
         self.assertEqual(session.csrf_digest, self.store._digest("c" * 32))
 
+    def test_create_session_accepts_maximum_supported_token_lengths(self):
+        self.store.create_browser_session(
+            self.principal, self.credential_id, "s" * 512, "c" * 512,
+            time.time() + 300,
+        )
+        session = self.store.authenticate_browser_session("s" * 512)
+        self.assertIsNotNone(session)
+        self.assertEqual(session.csrf_digest, self.store._digest("c" * 512))
+
+    def test_create_session_rejects_short_session_material(self):
+        with self.assertRaises(ValueError):
+            self.store.create_browser_session(
+                self.principal, self.credential_id, "s" * 31, "c" * 32,
+                time.time() + 300,
+            )
+
+    def test_csrf_rotation_rejects_oversized_session_token(self):
+        self.assertFalse(
+            self.store.rotate_browser_session_csrf("s" * 513, "c" * 32)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
