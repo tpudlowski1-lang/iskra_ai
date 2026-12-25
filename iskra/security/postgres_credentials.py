@@ -46,7 +46,7 @@ def _convert_qmark_placeholders(statement):
             continue
         if state == "line_comment":
             output.append(char)
-            if char == "\\n":
+            if char == "\n":
                 state = "normal"
             index += 1
             continue
@@ -94,7 +94,7 @@ def _convert_qmark_placeholders(statement):
             state = "double"
         elif char == "$":
             import re
-            match = re.match(r"\\$[A-Za-z_][A-Za-z0-9_]*\\$|\\$\\$", statement[index:])
+            match = re.match(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$", statement[index:])
             if match:
                 dollar_quote = match.group(0)
                 output.append(dollar_quote)
