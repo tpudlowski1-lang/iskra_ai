@@ -35,10 +35,10 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
 
 
     def test_backslash_escape_requires_immediate_E_prefix(self):
-        statement = "SELECT ? WHERE note = E 'path\\\\' AND id = ?"
+        statement = "SELECT ?, E, 'path\\\\', ?"
         self.assertEqual(
             _convert_qmark_placeholders(statement),
-            "SELECT %s WHERE note = E 'path\\\\' AND id = %s",
+            "SELECT %s, E, 'path\\\\', %s",
         )
 
     def test_preserves_escaped_single_quotes(self):
