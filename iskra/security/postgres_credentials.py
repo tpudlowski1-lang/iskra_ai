@@ -16,6 +16,7 @@ def _convert_qmark_placeholders(statement):
     block_depth = 0
     dollar_quote = None
     state = "normal"
+    single_backslash_escapes = False
 
     while index < length:
         char = statement[index]
@@ -23,7 +24,7 @@ def _convert_qmark_placeholders(statement):
 
         if state == "single":
             output.append(char)
-            if char == "\\" and index + 1 < length:
+            if single_backslash_escapes and char == "\\" and index + 1 < length:
                 index += 1
                 output.append(statement[index])
             elif char == "'":
@@ -32,6 +33,7 @@ def _convert_qmark_placeholders(statement):
                     output.append(statement[index])
                 else:
                     state = "normal"
+                    single_backslash_escapes = False
             index += 1
             continue
         if state == "double":
@@ -86,6 +88,13 @@ def _convert_qmark_placeholders(statement):
             block_depth = 1
         elif char == "'":
             output.append(char)
+            # Backslash escapes are enabled only by PostgreSQL E'...' strings.
+            previous = statement[index - 1] if index else ""
+            before_previous = statement[index - 2] if index > 1 else ""
+            single_backslash_escapes = (
+                previous in ("e", "E")
+                and not (before_previous.isalnum() or before_previous in ("_", "$"))
+            )
             index += 1
             state = "single"
         elif char == '"':
