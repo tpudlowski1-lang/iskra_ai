@@ -18,6 +18,21 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
             "SELECT %s /* outer ? /* nested ? */ still ? */ WHERE note = $$?$$ AND id = %s",
         )
 
+
+    def test_standard_string_backslash_does_not_escape_closing_quote(self):
+        statement = "SELECT ? WHERE note = 'path\\\\' AND id = ?"
+        self.assertEqual(
+            _convert_qmark_placeholders(statement),
+            "SELECT %s WHERE note = 'path\\\\' AND id = %s",
+        )
+
+    def test_escape_string_backslash_escapes_quote(self):
+        statement = "SELECT ? WHERE note = E'it\\'s ?' AND id = ?"
+        self.assertEqual(
+            _convert_qmark_placeholders(statement),
+            "SELECT %s WHERE note = E'it\\'s ?' AND id = %s",
+        )
+
     def test_preserves_escaped_single_quotes(self):
         statement = "SELECT ? WHERE note = 'it''s ?' AND id = ?"
         self.assertEqual(
