@@ -13,28 +13,16 @@ class TenantProviderPolicyTests(unittest.TestCase):
         self.beta = Principal("member-b", "tenant-beta", frozenset({"member"}))
 
     def test_tenant_policy_must_intersect_deployment_allowlist(self):
-        policy = TenantProviderPolicy({
-            "tenant-alpha": ["deepseek", "openai"],
-        })
-        self.assertEqual(
-            policy.allowed_for(self.alpha, {"deepseek", "gemini"}),
-            frozenset({"deepseek"}),
-        )
+        policy = TenantProviderPolicy({"tenant-alpha": ["deepseek", "openai"]})
+        self.assertEqual(policy.allowed_for(self.alpha, {"deepseek", "gemini"}), frozenset({"deepseek"}))
 
     def test_unlisted_tenant_is_denied_by_default(self):
-        policy = TenantProviderPolicy({
-            "tenant-alpha": ["deepseek"],
-        })
+        policy = TenantProviderPolicy({"tenant-alpha": ["deepseek"]})
         self.assertEqual(policy.allowed_for(self.beta, {"deepseek"}), frozenset())
 
     def test_global_allowlist_cannot_be_overridden_by_tenant_policy(self):
-        policy = TenantProviderPolicy({
-            "tenant-alpha": ["deepseek", "openai", "gemini"],
-        })
-        self.assertEqual(
-            policy.allowed_for(self.alpha, {"deepseek"}),
-            frozenset({"deepseek"}),
-        )
+        policy = TenantProviderPolicy({"tenant-alpha": ["deepseek", "openai", "gemini"]})
+        self.assertEqual(policy.allowed_for(self.alpha, {"deepseek"}), frozenset({"deepseek"}))
 
     def test_non_principal_identity_is_denied(self):
         policy = TenantProviderPolicy({"tenant-alpha": ["deepseek"]})
@@ -67,6 +55,12 @@ class TenantProviderPolicyTests(unittest.TestCase):
     def test_invalid_policy_shape_rejected(self):
         with self.assertRaises(ValueError):
             TenantProviderPolicy(["tenant-alpha", ["deepseek"]])
+
+    def test_malformed_global_allowlist_fails_closed(self):
+        policy = TenantProviderPolicy({"tenant-alpha": ["deepseek"]})
+        for malformed in (None, "deepseek", b"deepseek", 42):
+            with self.subTest(value=malformed):
+                self.assertEqual(policy.allowed_for(self.alpha, malformed), frozenset())
 
 
 if __name__ == "__main__":

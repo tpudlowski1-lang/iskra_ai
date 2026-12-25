@@ -1,6 +1,7 @@
 """Explicit deny-by-default external LLM provider policy per tenant."""
 import json
 import os
+from collections.abc import Iterable
 
 from iskra.security.principal import Principal
 
@@ -16,7 +17,7 @@ class TenantProviderPolicy:
         if not isinstance(tenant_allowlists, dict):
             raise ValueError("Polityka providerów musi być obiektem JSON")
         if len(tenant_allowlists) > 10000:
-            raise ValueError("Polityka zawiera zbyt wiele tenantów")
+            raise ValueError("Polityka zawiera zbyt wielu tenantów")
         normalized = {}
         for tenant_id, providers in tenant_allowlists.items():
             if (not isinstance(tenant_id, str) or not tenant_id.strip()
@@ -44,8 +45,16 @@ class TenantProviderPolicy:
         return cls(payload)
 
     def allowed_for(self, principal, globally_allowed):
-        """Intersect tenant approval with deployment-wide provider approval."""
+        """Intersect tenant approval with deployment-wide provider approval.
+
+        Malformed deployment policy input is treated as an empty allowlist:
+        policy evaluation must never broaden access or raise into request paths.
+        """
         if not isinstance(principal, Principal):
+            return frozenset()
+        if (globally_allowed is None
+                or isinstance(globally_allowed, (str, bytes))
+                or not isinstance(globally_allowed, Iterable)):
             return frozenset()
         tenant_approved = self._tenant_allowlists.get(principal.tenant_id, frozenset())
         deployment_approved = {
