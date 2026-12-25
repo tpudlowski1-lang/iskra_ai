@@ -23,7 +23,7 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
         statement = "SELECT ? WHERE note = 'path\\' AND id = ?"
         self.assertEqual(
             _convert_qmark_placeholders(statement),
-            "SELECT %s WHERE note = 'path\\\\' AND id = %s",
+            "SELECT %s WHERE note = 'path\\' AND id = %s",
         )
 
     def test_escape_string_backslash_escapes_quote(self):
