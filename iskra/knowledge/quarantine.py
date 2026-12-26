@@ -6,6 +6,7 @@ import sqlite3
 import stat
 import time
 import uuid
+from contextlib import closing
 
 from iskra.storage.private_path import ensure_private_parent
 
@@ -26,7 +27,9 @@ class KnowledgeQuarantine:
         connection = sqlite3.connect(self.database_path, timeout=5, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout = 5000")
-        return connection
+        # sqlite3.Connection.__exit__ commits/rolls back but does not close.
+        # closing() guarantees every short-lived operation releases its handle.
+        return closing(connection)
 
     def _initialize(self):
         with self._connect() as db:

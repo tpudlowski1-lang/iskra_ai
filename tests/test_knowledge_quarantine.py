@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 
@@ -61,6 +62,12 @@ class KnowledgeQuarantineTests(unittest.TestCase):
     def test_unknown_candidate_is_not_created_by_decision(self):
         with self.assertRaises(ValueError):
             self.store.decide("missing", "approve", "owner", 1.0)
+
+    def test_connection_context_closes_sqlite_handle(self):
+        with self.store._connect() as db:
+            cursor = db.cursor()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            cursor.execute("SELECT 1")
 
 
 if __name__ == "__main__":
