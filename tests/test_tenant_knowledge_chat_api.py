@@ -329,6 +329,32 @@ class TenantKnowledgeChatApiTests(unittest.TestCase):
             ]},
         )
         self.assertEqual(invalid_role.status_code, 400)
+        unhashable_role = self.client.post(
+            "/api/tenant/chat",
+            headers=headers,
+            json={"question": "ALPHA-SECRET", "conversation": [
+                {"role": ["user"], "content": "Invalid role type."},
+            ]},
+        )
+        self.assertEqual(unhashable_role.status_code, 400)
+        oversized_turn = self.client.post(
+            "/api/tenant/chat",
+            headers=headers,
+            json={"question": "ALPHA-SECRET", "conversation": [
+                {"role": "user", "content": "x" * 1001},
+            ]},
+        )
+        self.assertEqual(oversized_turn.status_code, 400)
+        oversized_total = self.client.post(
+            "/api/tenant/chat",
+            headers=headers,
+            json={"question": "ALPHA-SECRET", "conversation": [
+                {"role": "user", "content": "x" * 1000},
+                {"role": "assistant", "content": "y" * 1000},
+                {"role": "user", "content": "z" * 1001},
+            ]},
+        )
+        self.assertEqual(oversized_total.status_code, 400)
         too_many = self.client.post(
             "/api/tenant/chat",
             headers=headers,
