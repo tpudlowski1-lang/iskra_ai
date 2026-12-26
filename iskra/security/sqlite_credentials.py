@@ -166,7 +166,7 @@ class SQLiteCredentialStore:
                         )
                         """
                     )
-                     connection.execute(
+                    connection.execute(
                         "CREATE INDEX IF NOT EXISTS idx_browser_sessions_credential "
                         "ON browser_sessions(credential_id, expires_at)"
                     )
