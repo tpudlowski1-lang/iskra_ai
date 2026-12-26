@@ -1,4 +1,7 @@
 """HTTP API blueprint factory with injected graph and tenant storage dependencies."""
+import base64
+import hashlib
+import hmac
 import secrets
 import sqlite3
 import time
@@ -19,6 +22,18 @@ from iskra.security.sqlite_credentials import CredentialStoreUnavailable, LastTe
 
 
 MAX_DOCUMENT_UPLOAD_BYTES = 1024 * 1024
+
+
+def _browser_csrf_token(session_token):
+    """Derive a stable per-session CSRF token without persisting its plaintext."""
+    if not isinstance(session_token, str) or not session_token:
+        raise ValueError("Invalid browser session token")
+    digest = hmac.new(
+        session_token.encode("utf-8"),
+        b"iskra-browser-csrf-v1",
+        hashlib.sha256,
+    ).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 def create_api_blueprint(
@@ -145,7 +160,7 @@ def create_api_blueprint(
         if not isinstance(payload, dict) or payload:
             return jsonify({"error": "invalid_session_payload"}), 400
         session_token = secrets.token_urlsafe(48)
-        csrf_token = secrets.token_urlsafe(32)
+        csrf_token = _browser_csrf_token(session_token)
         expires_at = time.time() + 8 * 60 * 60
         try:
             expires_at = store.create_browser_session(
@@ -188,7 +203,7 @@ def create_api_blueprint(
             return jsonify({"error": "browser_session_required"}), 401
         csrf_token = request.environ.get(BROWSER_SESSION_CSRF_TOKEN_ENV_KEY)
         if not csrf_token:
-            csrf_token = secrets.token_urlsafe(32)
+            csrf_token = _browser_csrf_token(session_token)
             try:
                 if not store.rotate_browser_session_csrf(session_token, csrf_token):
                     return jsonify({"error": "browser_session_expired"}), 401
