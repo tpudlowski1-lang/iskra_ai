@@ -3,6 +3,8 @@
 
   let csrfToken = "";
   let sessionGeneration = 0;
+  let conversationHistory = [];
+  const MAX_CONTEXT_MESSAGES = 6;
   const connectForm = document.getElementById("connect-form");
   const tokenInput = document.getElementById("api-token");
   const connectButton = document.getElementById("connect-button");
@@ -253,6 +255,7 @@
     tokenInput.disabled = true;
     setStatus("Sprawdzam dostęp…");
     sessionGeneration += 1;
+    conversationHistory = [];
     const generation = sessionGeneration;
     workspace.hidden = true;
     logoutButton.hidden = true;
@@ -320,6 +323,7 @@
       return;
     }
     sessionGeneration += 1;
+    conversationHistory = [];
     csrfToken = "";
     workspace.hidden = true;
     logoutButton.hidden = true;
@@ -386,6 +390,7 @@
     const question = questionInput.value.trim();
     if (!csrfToken || !question || sendButton.disabled) return;
     const sourcesOnly = document.getElementById("answer-mode").value === "sources";
+    const conversation = sourcesOnly ? [] : conversationHistory.slice(-MAX_CONTEXT_MESSAGES);
     const generation = sessionGeneration;
     sendButton.disabled = true;
     addMessage("user", question);
@@ -394,7 +399,7 @@
       const path = sourcesOnly ? "/api/tenant/documents/search" : "/api/tenant/chat";
       const response = await apiRequest(path, {
         method: "POST",
-        body: JSON.stringify(sourcesOnly ? { q: question } : { question }),
+        body: JSON.stringify(sourcesOnly ? { q: question } : { question, conversation }),
       });
       const data = await response.json().catch(() => ({}));
       if (generation !== sessionGeneration) return;
@@ -408,7 +413,13 @@
         if (!data.results.length) addMessage("assistant", "Brak pasujących fragmentów w dokumentach organizacji.");
         for (const source of data.results) addMessage("assistant", source.excerpt, [source]);
       } else {
-        addMessage("assistant", data.answer || "Brak odpowiedzi.", data.citations || []);
+        const answer = data.answer || "Brak odpowiedzi.";
+        addMessage("assistant", answer, data.citations || []);
+        conversationHistory = [
+          ...conversation,
+          { role: "user", content: question },
+          { role: "assistant", content: answer },
+        ].slice(-MAX_CONTEXT_MESSAGES);
       }
     } catch (error) {
       if (generation === sessionGeneration) {
@@ -423,6 +434,7 @@
   });
   async function restoreBrowserSession() {
     sessionGeneration += 1;
+    conversationHistory = [];
     const generation = sessionGeneration;
     try {
       await loadSession();

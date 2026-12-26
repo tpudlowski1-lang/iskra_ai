@@ -3,7 +3,7 @@ name: Iskra unified quality gates
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [iskra-unified-core, refactor/modular-core, security/credential-store-v2, security/wsgi-auth-integration-v1, integration/full-release-candidate-v1, feature/tenant-chat-ui-v1, privacy/tenant-provider-policy-v1, privacy/outbound-prompt-minimization-v1, feature/tenant-account-lifecycle-v1, feature/tenant-admin-console-v1]
+    branches: [iskra-unified-core, refactor/modular-core, security/credential-store-v2, security/wsgi-auth-integration-v1, security/pypdf-cve-2026-150312-fix-v1, integration/full-release-candidate-v1, integration/postgres-auth-staging, feature/tenant-chat-context-v1, feature/tenant-chat-ui-v1, privacy/tenant-provider-policy-v1, privacy/outbound-prompt-minimization-v1, feature/tenant-account-lifecycle-v1, feature/tenant-admin-console-v1]
   push:
     branches: [refactor/modular-core, storage/postgresql-tenant, integration/full-release-candidate-v1]
   workflow_dispatch:
@@ -54,6 +54,8 @@ jobs:
           pip install -r requirements.txt
       - name: Validate browser assistant JavaScript syntax
         run: node --check static/assistant.js
+      - name: Verify bounded browser conversation context
+        run: node tests/test_assistant_conversation_context.js
       - name: Exercise browser assistant session race guards
         run: node tests/test_assistant_session_race.js
       - name: Exercise tenant admin mutation and session isolation guards
