@@ -70,13 +70,30 @@ class KnowledgeQuarantine:
                 parsed_url.port  # Validate malformed/out-of-range ports.
             except ValueError as exc:
                 raise ValueError("Source URL is invalid") from exc
+            hostname = parsed_url.hostname
+            try:
+                ascii_hostname = hostname.encode("idna").decode("ascii") if hostname else ""
+            except UnicodeError as exc:
+                raise ValueError("Source URL hostname is invalid") from exc
+            labels = ascii_hostname.rstrip(".").split(".") if ascii_hostname else []
+            valid_dns_name = (
+                len(ascii_hostname) <= 253
+                and len(labels) >= 2
+                and all(
+                    1 <= len(label) <= 63
+                    and label[0].isalnum()
+                    and label[-1].isalnum()
+                    and all(char.isalnum() or char == "-" for char in label)
+                    for label in labels
+                )
+            )
             if (
                 parsed_url.scheme.lower() != "https"
-                or not parsed_url.hostname
+                or not valid_dns_name
                 or parsed_url.username is not None
                 or parsed_url.password is not None
             ):
-                raise ValueError("Source URL must be a valid HTTPS URL without embedded credentials")
+                raise ValueError("Source URL must use HTTPS and a valid DNS hostname without embedded credentials")
             clean.append({"title": title.strip(), "url": normalized_url, "license": license_name.strip()})
         return clean
 
