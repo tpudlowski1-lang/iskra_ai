@@ -49,5 +49,24 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
         )
 
 
+    def test_rejects_unterminated_sql_lexical_constructs(self):
+        invalid_statements = (
+            "SELECT ? WHERE note = 'unterminated ?",
+            'SELECT ? WHERE "unterminated ?',
+            "SELECT ? /* unterminated ?",
+            "SELECT ? WHERE body = $tag$unterminated ?",
+        )
+        for statement in invalid_statements:
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(ValueError, "Unterminated"):
+                    _convert_qmark_placeholders(statement)
+
+    def test_allows_line_comment_at_end_of_statement(self):
+        self.assertEqual(
+            _convert_qmark_placeholders("SELECT ? -- trailing ? comment"),
+            "SELECT %s -- trailing ? comment",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
