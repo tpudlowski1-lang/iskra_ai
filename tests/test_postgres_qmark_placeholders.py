@@ -49,5 +49,53 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
         )
 
 
+class StatementExecutorIntegrationTests(unittest.TestCase):
+    def test_executor_preserves_all_quoted_and_commented_question_marks(self):
+        from iskra.security.postgres_credentials import _StatementExecutor
+
+        class RecordingConnection:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, statement, parameters):
+                self.calls.append((statement, parameters))
+                return "executed"
+
+        connection = RecordingConnection()
+        executor = _StatementExecutor(connection)
+        parameters = ("tenant-a",)
+        statement = "SELECT '?' AS literal, $$?$$ AS body, \"?\" AS ident -- ? comment\nWHERE tenant_id = ?"
+        expected = "SELECT '?' AS literal, $$?$$ AS body, \"?\" AS ident -- ? comment\nWHERE tenant_id = %s"
+
+        self.assertEqual(executor.execute(statement, parameters), "executed")
+        self.assertEqual(connection.calls, [(expected, parameters)])
+
+    def test_executor_converts_only_bind_markers_and_preserves_parameters(self):
+        from iskra.security.postgres_credentials import _StatementExecutor
+
+        class RecordingConnection:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, statement, parameters):
+                self.calls.append((statement, parameters))
+                return "executed"
+
+        connection = RecordingConnection()
+        executor = _StatementExecutor(connection)
+        parameters = ("tenant-a", "literal ? value")
+        result = executor.execute(
+            "SELECT '?' AS literal, tenant_id FROM records WHERE tenant_id = ? AND note = ?",
+            parameters,
+        )
+
+        self.assertEqual(result, "executed")
+        self.assertEqual(
+            connection.calls,
+            [("SELECT '?' AS literal, tenant_id FROM records WHERE tenant_id = %s AND note = %s",
+              parameters)],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
