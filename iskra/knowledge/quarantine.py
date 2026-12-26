@@ -93,6 +93,25 @@ class KnowledgeQuarantine:
         result["sources"] = json.loads(result.pop("sources_json"))
         return result
 
+    def list_candidates(self, state="pending", limit=50):
+        """Return a bounded review queue without exposing candidates to active retrieval."""
+        if state not in ("pending", "approved", "rejected", "all"):
+            raise ValueError("Invalid candidate state")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        with self._connect() as db:
+            if state == "all":
+                rows = db.execute(
+                    "SELECT candidate_id FROM knowledge_candidates ORDER BY created_at, candidate_id LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT candidate_id FROM knowledge_candidates WHERE state = ? ORDER BY created_at, candidate_id LIMIT ?",
+                    (state, limit),
+                ).fetchall()
+        return [self.get(row["candidate_id"]) for row in rows]
+
     def decide(self, candidate_id, decision, reviewer, score, note=""):
         if decision not in ("approve", "reject"):
             raise ValueError("Decision must be approve or reject")
