@@ -7,6 +7,7 @@ import sqlite3
 import stat
 import time
 import uuid
+from urllib.parse import urlsplit
 from contextlib import closing
 
 from iskra.storage.private_path import ensure_private_parent
@@ -63,9 +64,20 @@ class KnowledgeQuarantine:
                 raise ValueError("Source title, URL and licence are required")
             if len(title) > 300 or len(url) > 2048 or len(license_name) > 200:
                 raise ValueError("Source metadata exceeds limits")
-            if not url.startswith("https://"):
-                raise ValueError("Source URL must use HTTPS")
-            clean.append({"title": title.strip(), "url": url.strip(), "license": license_name.strip()})
+            normalized_url = url.strip()
+            try:
+                parsed_url = urlsplit(normalized_url)
+                parsed_url.port  # Validate malformed/out-of-range ports.
+            except ValueError as exc:
+                raise ValueError("Source URL is invalid") from exc
+            if (
+                parsed_url.scheme.lower() != "https"
+                or not parsed_url.hostname
+                or parsed_url.username is not None
+                or parsed_url.password is not None
+            ):
+                raise ValueError("Source URL must be a valid HTTPS URL without embedded credentials")
+            clean.append({"title": title.strip(), "url": normalized_url, "license": license_name.strip()})
         return clean
 
     def submit(self, content, sources):
