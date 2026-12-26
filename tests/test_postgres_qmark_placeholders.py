@@ -49,9 +49,6 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class StatementExecutorIntegrationTests(unittest.TestCase):
     def test_executor_converts_only_bind_markers_and_preserves_parameters(self):
         from iskra.security.postgres_credentials import _StatementExecutor
@@ -78,3 +75,7 @@ class StatementExecutorIntegrationTests(unittest.TestCase):
             [("SELECT '?' AS literal, tenant_id FROM records WHERE tenant_id = %s AND note = %s",
               parameters)],
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
