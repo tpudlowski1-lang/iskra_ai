@@ -1,5 +1,6 @@
 """Auditable candidate store; approval never writes to active knowledge."""
 import hashlib
+import ipaddress
 import hmac
 import json
 import os
@@ -75,8 +76,13 @@ class KnowledgeQuarantine:
                 ascii_hostname = hostname.encode("idna").decode("ascii") if hostname else ""
             except UnicodeError as exc:
                 raise ValueError("Source URL hostname is invalid") from exc
+            try:
+                ipaddress.ip_address(ascii_hostname)
+                is_ip_literal = True
+            except ValueError:
+                is_ip_literal = False
             labels = ascii_hostname.rstrip(".").split(".") if ascii_hostname else []
-            valid_dns_name = (
+            valid_dns_name = not is_ip_literal and (
                 len(ascii_hostname) <= 253
                 and len(labels) >= 2
                 and all(
