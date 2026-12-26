@@ -63,8 +63,8 @@ class KnowledgeQuarantine:
                 raise ValueError("Source title, URL and licence are required")
             if len(title) > 300 or len(url) > 2048 or len(license_name) > 200:
                 raise ValueError("Source metadata exceeds limits")
-            if not url.startswith(("https://", "http://")):
-                raise ValueError("Source URL must be HTTP(S)")
+            if not url.startswith("https://"):
+                raise ValueError("Source URL must use HTTPS")
             clean.append({"title": title.strip(), "url": url.strip(), "license": license_name.strip()})
         return clean
 
