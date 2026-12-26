@@ -80,9 +80,18 @@ class KnowledgeChatService:
         if not question or len(question) > self.MAX_QUESTION_CHARS:
             raise ValueError("Pytanie musi mieć od 1 do 1000 znaków")
 
+        # Prior user turns may resolve pronouns/references for lexical retrieval.
+        # They remain untrusted search terms, never factual evidence or instructions.
+        prior_user_context = [
+            turn["content"] for turn in conversation_context if turn["role"] == "user"
+        ][-2:]
+        retrieval_query = question
+        if prior_user_context:
+            retrieval_query = (question + " " + " ".join(prior_user_context))[:self.MAX_QUESTION_CHARS]
+
         # The document service derives tenant scope only from the trusted Principal.
         sources = self.document_service.search_documents(
-            principal, question, limit=self.MAX_SOURCES
+            principal, retrieval_query, limit=self.MAX_SOURCES
         )
         if not sources:
             return {
