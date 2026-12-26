@@ -1,5 +1,6 @@
 """Auditable candidate store; approval never writes to active knowledge."""
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -93,6 +94,9 @@ class KnowledgeQuarantine:
         if row is None:
             return None
         result = dict(row)
+        actual_digest = hashlib.sha256(result["content"].encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(actual_digest, result["content_sha256"]):
+            raise ValueError("Candidate content integrity check failed")
         result["sources"] = json.loads(result.pop("sources_json"))
         return result
 
