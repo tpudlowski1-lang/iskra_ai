@@ -1,0 +1,120 @@
+"""Auditable candidate store; approval never writes to active knowledge."""
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import time
+import uuid
+
+from iskra.storage.private_path import ensure_private_parent
+
+
+class KnowledgeQuarantine:
+    """Persist untrusted knowledge candidates outside the active knowledge graph."""
+
+    def __init__(self, database_path):
+        if not isinstance(database_path, str) or not database_path.strip():
+            raise ValueError("database_path is required")
+        self.database_path = os.path.abspath(database_path)
+        ensure_private_parent(self.database_path)
+        if os.path.lexists(self.database_path) and stat.S_ISLNK(os.lstat(self.database_path).st_mode):
+            raise OSError("Quarantine database cannot be a symlink")
+        self._initialize()
+
+    def _connect(self):
+        connection = sqlite3.connect(self.database_path, timeout=5, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout = 5000")
+        return connection
+
+    def _initialize(self):
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS knowledge_candidates (
+                    candidate_id TEXT PRIMARY KEY,
+                    content TEXT NOT NULL,
+                    content_sha256 TEXT NOT NULL,
+                    sources_json TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')),
+                    score REAL,
+                    reviewer TEXT,
+                    decision_note TEXT,
+                    created_at REAL NOT NULL,
+                    decided_at REAL
+                )
+            """)
+        os.chmod(self.database_path, 0o600)
+
+    @staticmethod
+    def _validate_sources(sources):
+        if not isinstance(sources, list) or not 1 <= len(sources) <= 2:
+            raise ValueError("Exactly one or two sources are required")
+        clean = []
+        for source in sources:
+            if not isinstance(source, dict):
+                raise ValueError("Invalid source metadata")
+            title, url, license_name = (source.get(k) for k in ("title", "url", "license"))
+            if not all(isinstance(v, str) and v.strip() for v in (title, url, license_name)):
+                raise ValueError("Source title, URL and licence are required")
+            if len(title) > 300 or len(url) > 2048 or len(license_name) > 200:
+                raise ValueError("Source metadata exceeds limits")
+            if not url.startswith(("https://", "http://")):
+                raise ValueError("Source URL must be HTTP(S)")
+            clean.append({"title": title.strip(), "url": url.strip(), "license": license_name.strip()})
+        return clean
+
+    def submit(self, content, sources):
+        if not isinstance(content, str) or not content.strip() or len(content) > 20000:
+            raise ValueError("Candidate content must contain 1..20000 characters")
+        clean_sources = self._validate_sources(sources)
+        candidate_id = uuid.uuid4().hex
+        normalized = content.strip()
+        digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO knowledge_candidates
+                   (candidate_id, content, content_sha256, sources_json, state, created_at)
+                   VALUES (?, ?, ?, ?, 'pending', ?)""",
+                (candidate_id, normalized, digest,
+                 json.dumps(clean_sources, ensure_ascii=False), time.time()),
+            )
+        return self.get(candidate_id)
+
+    def get(self, candidate_id):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM knowledge_candidates WHERE candidate_id = ?",
+                (candidate_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["sources"] = json.loads(result.pop("sources_json"))
+        return result
+
+    def decide(self, candidate_id, decision, reviewer, score, note=""):
+        if decision not in ("approve", "reject"):
+            raise ValueError("Decision must be approve or reject")
+        if not isinstance(reviewer, str) or not reviewer.strip() or len(reviewer) > 160:
+            raise ValueError("A named reviewer is required")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+            raise ValueError("Score must be between 0 and 1")
+        if not isinstance(note, str) or len(note) > 2000:
+            raise ValueError("Invalid decision note")
+        if decision == "approve" and score < 0.8:
+            raise ValueError("Candidate score is below approval threshold")
+        state = "approved" if decision == "approve" else "rejected"
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                """UPDATE knowledge_candidates
+                   SET state = ?, score = ?, reviewer = ?, decision_note = ?, decided_at = ?
+                   WHERE candidate_id = ? AND state = 'pending'""",
+                (state, float(score), reviewer.strip(), note, time.time(), candidate_id),
+            )
+            if cursor.rowcount != 1:
+                db.rollback()
+                raise ValueError("Candidate is missing or already decided")
+            db.commit()
+        return self.get(candidate_id)
