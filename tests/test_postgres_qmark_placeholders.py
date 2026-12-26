@@ -50,6 +50,34 @@ class QmarkPlaceholderConversionTests(unittest.TestCase):
 
 
 class StatementExecutorIntegrationTests(unittest.TestCase):
+    def test_executor_preserves_all_quoted_and_commented_question_marks(self):
+        from iskra.security.postgres_credentials import _StatementExecutor
+
+        class RecordingConnection:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, statement, parameters):
+                self.calls.append((statement, parameters))
+                return "executed"
+
+        connection = RecordingConnection()
+        executor = _StatementExecutor(connection)
+        parameters = ("tenant-a",)
+        statement = (
+            "SELECT E'it\\\\'s ?' AS escaped, $?$ AS body, "
+            '"?" AS identifier -- ? comment\\n'
+            "WHERE tenant_id = ?"
+        )
+        expected = (
+            "SELECT E'it\\\\'s ?' AS escaped, $?$ AS body, "
+            '"?" AS identifier -- ? comment\\n'
+            "WHERE tenant_id = %s"
+        )
+
+        self.assertEqual(executor.execute(statement, parameters), "executed")
+        self.assertEqual(connection.calls, [(expected, parameters)])
+
     def test_executor_converts_only_bind_markers_and_preserves_parameters(self):
         from iskra.security.postgres_credentials import _StatementExecutor
 
