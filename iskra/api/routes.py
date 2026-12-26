@@ -118,7 +118,8 @@ def create_api_blueprint(
             return jsonify({"error": "question_required"}), 400
         principal = principal_from_environ(request.environ)
         try:
-            result = chat_service.answer(principal, question)
+            conversation = payload.get("conversation", [])
+            result = chat_service.answer(principal, question, conversation=conversation)
             if cloud_format:
                 return jsonify({"odpowiedz": result["answer"], "kategoria": classify_question(question)})
             return jsonify(result)
