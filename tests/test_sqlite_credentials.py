@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 
 from iskra.security.principal import Principal
@@ -207,6 +208,63 @@ class SQLiteCredentialStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tenant system"):
             self.store.issue(system_like)
 
+
+
+    def test_browser_session_persists_only_csrf_digest(self):
+        issued = self.store.issue(self.principal)
+        session_token = "s" * 48
+        csrf_token = "c" * 48
+        self.store.create_browser_session(
+            self.principal, issued.credential_id, session_token,
+            csrf_token, time.time() + 3600,
+        )
+        with self.store._connection() as connection:
+            columns = {
+                row["name"] for row in connection.execute(
+                    "PRAGMA table_info(browser_sessions)"
+                )
+            }
+            row = connection.execute(
+                "SELECT csrf_digest FROM browser_sessions"
+            ).fetchone()
+        self.assertNotIn("csrf_token", columns)
+        self.assertEqual(row["csrf_digest"], self.store._digest(csrf_token))
+        session = self.store.authenticate_browser_session(session_token)
+        self.assertIsNotNone(session)
+        self.assertIsNone(session.csrf_token)
+        with open(self.path, "rb") as handle:
+            database = handle.read()
+        self.assertNotIn(csrf_token.encode(), database)
+
+    def test_legacy_plaintext_csrf_column_is_scrubbed_and_removed(self):
+        issued = self.store.issue(self.principal)
+        session_token = "s" * 48
+        legacy_csrf = "legacy-csrf-secret-" + ("x" * 40)
+        self.store.create_browser_session(
+            self.principal, issued.credential_id, session_token,
+            "c" * 48, time.time() + 3600,
+        )
+        with self.store._connection() as connection:
+            with connection:
+                connection.execute(
+                    "ALTER TABLE browser_sessions ADD COLUMN csrf_token TEXT NOT NULL DEFAULT ''"
+                )
+                connection.execute(
+                    "UPDATE browser_sessions SET csrf_token = ?",
+                    (legacy_csrf,),
+                )
+        self.store = SQLiteCredentialStore(self.path)
+        with self.store._connection() as connection:
+            columns = {
+                row["name"] for row in connection.execute(
+                    "PRAGMA table_info(browser_sessions)"
+                )
+            }
+        self.assertNotIn("csrf_token", columns)
+        with open(self.path, "rb") as handle:
+            database = handle.read()
+        self.assertNotIn(legacy_csrf.encode(), database)
+        self.assertIsNotNone(self.store.authenticate_browser_session(session_token))
 
 if __name__ == "__main__":
     unittest.main()
