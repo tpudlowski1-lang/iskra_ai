@@ -48,6 +48,11 @@ class KnowledgeQuarantineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.submit("Candidate.", self.sources * 3)
 
+    def test_insecure_http_source_is_rejected(self):
+        source = [{"title": "Insecure source", "url": "http://example.org/spec", "license": "CC-BY-4.0"}]
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            self.store.submit("Candidate.", source)
+
     def test_review_queue_is_bounded_and_filters_state(self):
         pending = self.store.submit("Pending.", self.sources)
         rejected = self.store.submit("Rejected.", self.sources)
