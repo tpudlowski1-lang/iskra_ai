@@ -308,12 +308,12 @@ class TenantKnowledgeChatApiTests(unittest.TestCase):
         response = self.client.post(
             "/api/tenant/chat",
             headers=self.auth("alpha-member-token"),
-            json={"question": "A jaki jest limit?", "conversation": history},
+            json={"question": "A jaki jest limit dla ALPHA-SECRET?", "conversation": history},
         )
         self.assertEqual(response.status_code, 200)
         sent = self.router.calls[-1][0]
         self.assertEqual(sent["conversation_context"], history)
-        self.assertEqual(sent["question"], "A jaki jest limit?")
+        self.assertEqual(sent["question"], "A jaki jest limit dla ALPHA-SECRET?")
         self.assertEqual(
             [source["document_id"] for source in sent["sources"]],
             [self.alpha_doc["document_id"]],
