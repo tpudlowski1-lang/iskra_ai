@@ -53,9 +53,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Validate browser assistant JavaScript syntax
+        run: node --check static/assistant.js
       - name: Verify bounded browser conversation context
         run: node tests/test_assistant_conversation_context.js
-        run: node --check static/assistant.js
       - name: Exercise browser assistant session race guards
         run: node tests/test_assistant_session_race.js
       - name: Exercise tenant admin mutation and session isolation guards
