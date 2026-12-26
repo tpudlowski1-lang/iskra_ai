@@ -81,7 +81,7 @@ function createHarness() {
       { role: "assistant", content: "answer-" + index },
     );
     while (expectedHistory.length > 6) expectedHistory.shift();
-    assert.deepEqual(harness.sandbox.conversationHistory, expectedHistory);
+    assert.deepEqual(JSON.parse(JSON.stringify(harness.sandbox.conversationHistory)), expectedHistory);
   }
   assert.equal(harness.sandbox.conversationHistory.length, 6);
   process.stdout.write("assistant bounded conversation context: PASS (5 turns, 6-message window)\\n");
