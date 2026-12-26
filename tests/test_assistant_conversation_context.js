@@ -84,7 +84,20 @@ function createHarness() {
     assert.deepEqual(JSON.parse(JSON.stringify(harness.sandbox.conversationHistory)), expectedHistory);
   }
   assert.equal(harness.sandbox.conversationHistory.length, 6);
-  process.stdout.write("assistant bounded conversation context: PASS (5 turns, 6-message window)\\n");
+
+  const oversized = createHarness();
+  oversized.sandbox.conversationHistory = [
+    { role: "user", content: "u".repeat(900) },
+    { role: "assistant", content: "a".repeat(4000) },
+    { role: "user", content: "v".repeat(900) },
+    { role: "assistant", content: "b".repeat(4000) },
+  ];
+  await oversized.submit("follow-up");
+  const bounded = JSON.parse(oversized.calls[0].options.body).conversation;
+  assert.ok(bounded.length <= 6);
+  assert.ok(bounded.every((turn) => turn.content.length <= 1000));
+  assert.ok(bounded.reduce((sum, turn) => sum + turn.content.length, 0) <= 3000);
+  process.stdout.write("assistant bounded conversation context: PASS (rolling window and server limits)\\n");
 })().catch((error) => {
   process.stderr.write(String(error && error.stack || error) + "\\n");
   process.exitCode = 1;
