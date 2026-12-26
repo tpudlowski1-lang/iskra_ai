@@ -47,6 +47,17 @@ class KnowledgeQuarantineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.submit("Candidate.", self.sources * 3)
 
+    def test_review_queue_is_bounded_and_filters_state(self):
+        pending = self.store.submit("Pending.", self.sources)
+        rejected = self.store.submit("Rejected.", self.sources)
+        self.store.decide(rejected["candidate_id"], "reject", "owner", 0.1)
+        self.assertEqual([x["candidate_id"] for x in self.store.list_candidates()], [pending["candidate_id"]])
+        self.assertEqual([x["candidate_id"] for x in self.store.list_candidates("rejected")], [rejected["candidate_id"]])
+        with self.assertRaises(ValueError):
+            self.store.list_candidates(limit=101)
+        with self.assertRaises(ValueError):
+            self.store.list_candidates(state="active")
+
     def test_unknown_candidate_is_not_created_by_decision(self):
         with self.assertRaises(ValueError):
             self.store.decide("missing", "approve", "owner", 1.0)
