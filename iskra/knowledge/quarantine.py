@@ -145,6 +145,18 @@ class KnowledgeQuarantine:
         state = "approved" if decision == "approve" else "rejected"
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            current = db.execute(
+                "SELECT content, content_sha256 FROM knowledge_candidates "
+                "WHERE candidate_id = ? AND state = 'pending'",
+                (candidate_id,),
+            ).fetchone()
+            if current is None:
+                db.rollback()
+                raise ValueError("Candidate is missing or already decided")
+            actual_digest = hashlib.sha256(current["content"].encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(actual_digest, current["content_sha256"]):
+                db.rollback()
+                raise ValueError("Candidate content integrity check failed")
             cursor = db.execute(
                 """UPDATE knowledge_candidates
                    SET state = ?, score = ?, reviewer = ?, decision_note = ?, decided_at = ?
