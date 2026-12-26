@@ -365,5 +365,20 @@ class TenantKnowledgeChatApiTests(unittest.TestCase):
         self.assertEqual(too_many.status_code, 400)
         self.assertEqual(self.router.calls, [])
 
+    def test_follow_up_context_contributes_to_tenant_scoped_retrieval(self):
+        history = [
+            {"role": "user", "content": "Jaki jest limit wydatków dla ALPHA-SECRET?"},
+            {"role": "assistant", "content": "Limit zatwierdza lider zespołu."},
+        ]
+        response = self.client.post(
+            "/api/tenant/chat",
+            headers=self.auth("alpha-member-token"),
+            json={"question": "A kto go zatwierdza?", "conversation": history},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "answered")
+        self.assertIn(self.alpha_doc["document_id"], [c["document_id"] for c in response.get_json()["citations"]])
+        self.assertNotIn(self.beta_doc["document_id"], [s["document_id"] for s in self.router.calls[-1][0]["sources"]])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
