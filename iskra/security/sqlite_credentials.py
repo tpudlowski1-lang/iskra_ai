@@ -199,7 +199,7 @@ class SQLiteCredentialStore:
                     connection.execute("PRAGMA secure_delete = ON")
                     connection.execute("UPDATE browser_sessions SET csrf_token = ''")
                     connection.execute("ALTER TABLE browser_sessions DROP COLUMN csrf_token")
-                    connection.execute("VACUUM")
+                    connection.commit()\n                    connection.execute("VACUUM")
         except sqlite3.Error as exc:
             raise CredentialStoreUnavailable("Credential database unavailable") from exc
 
