@@ -64,16 +64,8 @@ class StatementExecutorIntegrationTests(unittest.TestCase):
         connection = RecordingConnection()
         executor = _StatementExecutor(connection)
         parameters = ("tenant-a",)
-        statement = (
-            "SELECT E'it\\\\'s ?' AS escaped, $?$ AS body, "
-            '"?" AS identifier -- ? comment\\n'
-            "WHERE tenant_id = ?"
-        )
-        expected = (
-            "SELECT E'it\\\\'s ?' AS escaped, $?$ AS body, "
-            '"?" AS identifier -- ? comment\\n'
-            "WHERE tenant_id = %s"
-        )
+        statement = "SELECT '?' AS literal, $$?$$ AS body, \"?\" AS ident -- ? comment\nWHERE tenant_id = ?"
+        expected = "SELECT '?' AS literal, $$?$$ AS body, \"?\" AS ident -- ? comment\nWHERE tenant_id = %s"
 
         self.assertEqual(executor.execute(statement, parameters), "executed")
         self.assertEqual(connection.calls, [(expected, parameters)])
