@@ -63,6 +63,20 @@ class KnowledgeQuarantineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.decide("missing", "approve", "owner", 1.0)
 
+    def test_content_tampering_is_rejected_on_read(self):
+        candidate = self.store.submit("Original candidate.", self.sources)
+        db = sqlite3.connect(self.store.database_path)
+        try:
+            db.execute(
+                "UPDATE knowledge_candidates SET content = ? WHERE candidate_id = ?",
+                ("Tampered candidate.", candidate["candidate_id"]),
+            )
+            db.commit()
+        finally:
+            db.close()
+        with self.assertRaisesRegex(ValueError, "integrity check failed"):
+            self.store.get(candidate["candidate_id"])
+
     def test_connection_context_closes_sqlite_handle(self):
         with self.store._connect() as db:
             cursor = db.cursor()
