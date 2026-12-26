@@ -55,6 +55,11 @@ class KnowledgeQuarantineTests(unittest.TestCase):
             "https:///missing-host",
             "https://user:secret@example.org/spec",
             "https://example.org:invalid/spec",
+            "https://bad host.example/spec",
+            "https://bad\\host.example/spec",
+            "https://bad_host.example/spec",
+            "https://-bad.example/spec",
+            "https://single-label/spec",
         )
         for url in invalid_urls:
             with self.subTest(url=url):
