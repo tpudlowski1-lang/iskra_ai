@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const source = fs.readFileSync("static/assistant.js", "utf8");
-const startMarker = '  chatForm.addEventListener("submit", async (event) => {';
+const startMarker = "  function boundedConversation(history) {";
 const endMarker = "\n  async function restoreBrowserSession() {";
 const start = source.indexOf(startMarker);
 const end = source.indexOf(endMarker, start);
