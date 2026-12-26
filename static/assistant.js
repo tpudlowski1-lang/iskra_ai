@@ -385,12 +385,31 @@
     }
   });
 
+  function boundedConversation(history) {
+    const selected = [];
+    let totalChars = 0;
+    for (const turn of history.slice(-MAX_CONTEXT_MESSAGES).reverse()) {
+      if (!turn || !["user", "assistant"].includes(turn.role) || typeof turn.content !== "string") continue;
+      const content = turn.content.trim().slice(-1000);
+      if (!content) continue;
+      if (totalChars + content.length > 3000) {
+        const remaining = 3000 - totalChars;
+        if (remaining <= 0) break;
+        selected.push({ role: turn.role, content: content.slice(-remaining) });
+        break;
+      }
+      selected.push({ role: turn.role, content });
+      totalChars += content.length;
+    }
+    return selected.reverse();
+  }
+
   chatForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const question = questionInput.value.trim();
     if (!csrfToken || !question || sendButton.disabled) return;
     const sourcesOnly = document.getElementById("answer-mode").value === "sources";
-    const conversation = sourcesOnly ? [] : conversationHistory.slice(-MAX_CONTEXT_MESSAGES);
+    const conversation = sourcesOnly ? [] : boundedConversation(conversationHistory);
     const generation = sessionGeneration;
     sendButton.disabled = true;
     addMessage("user", question);
