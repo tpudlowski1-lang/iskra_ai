@@ -119,6 +119,9 @@ def _convert_qmark_placeholders(statement):
             output.append(char)
             index += 1
 
+    if state in ("single", "double", "block_comment", "dollar_quote"):
+        raise ValueError("Unterminated quoted SQL or block comment")
+
     return "".join(output)
 
 
