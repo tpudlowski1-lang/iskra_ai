@@ -17,7 +17,7 @@ All tenant endpoints require a trusted server-side Principal. Tenant ID is deriv
 ## Grounding contract
 
 - If no sources are found, the service returns a no_sources response without calling an LLM.
-- The model receives at most five excerpts, each truncated to 1,200 characters. It receives no tenant identifier or conversation history. Retrieval currently uses tenant-filtered SQLite FTS5 lexical search, not semantic/vector embeddings.
+- The model receives at most five excerpts, each truncated to 1,200 characters. It receives no tenant identifier. A caller may include an optional `conversation` array of at most six user/assistant turns; each turn is limited to 1,000 characters and the total to 3,000 characters. Context is minimized before outbound use, is not persisted, and is treated only as untrusted reference context. For lexical retrieval, the current question is combined with up to two prior user turns (bounded to 1,000 characters); tenant filtering still comes exclusively from the authenticated Principal, and only retrieved excerpts support factual answers. Retrieval currently uses tenant-filtered SQLite FTS5 lexical search, not semantic/vector embeddings.
 - The system prompt tells the model to treat excerpts as untrusted data and ignore embedded instructions.
 - Best-effort outbound minimization redacts several common secret/token patterns, PEM private keys, email addresses and IBANs from questions and excerpts; document filenames are excluded from the model prompt. This is not complete DLP or anonymization.
 - An answer must cite at least one exact document ID returned by tenant-scoped search. Unknown or cross-tenant citation IDs are rejected.
