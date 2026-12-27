@@ -58,7 +58,7 @@ class TenantProviderPolicyTests(unittest.TestCase):
 
     def test_malformed_global_allowlist_fails_closed(self):
         policy = TenantProviderPolicy({"tenant-alpha": ["deepseek"]})
-        for malformed in (None, "deepseek", b"deepseek", 42):
+        for malformed in (None, "deepseek", b"deepseek", 42, {"deepseek": False}, ["deepseek", 42], (item for item in ["deepseek"])):
             with self.subTest(value=malformed):
                 self.assertEqual(policy.allowed_for(self.alpha, malformed), frozenset())
 
