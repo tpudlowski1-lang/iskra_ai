@@ -1,7 +1,7 @@
 """Explicit deny-by-default external LLM provider policy per tenant."""
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from iskra.security.principal import Principal
 
@@ -53,13 +53,19 @@ class TenantProviderPolicy:
         if not isinstance(principal, Principal):
             return frozenset()
         if (globally_allowed is None
-                or isinstance(globally_allowed, (str, bytes))
+                or isinstance(globally_allowed, (str, bytes, Mapping))
                 or not isinstance(globally_allowed, Iterable)):
+            return frozenset()
+        try:
+            configured = tuple(globally_allowed)
+        except Exception:
+            return frozenset()
+        if any(not isinstance(item, str) for item in configured):
             return frozenset()
         tenant_approved = self._tenant_allowlists.get(principal.tenant_id, frozenset())
         deployment_approved = {
             item.strip().lower()
-            for item in globally_allowed
-            if isinstance(item, str) and item.strip().lower() in SUPPORTED_PROVIDERS
+            for item in configured
+            if item.strip().lower() in SUPPORTED_PROVIDERS
         }
         return frozenset(tenant_approved.intersection(deployment_approved))
