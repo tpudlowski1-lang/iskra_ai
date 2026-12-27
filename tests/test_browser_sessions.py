@@ -1,5 +1,7 @@
 import base64
+from contextlib import closing
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -236,6 +238,16 @@ class BrowserSessionSecurityTests(unittest.TestCase):
             },
         )
         self.assertEqual(wrong_port.status_code, 403)
+
+    def test_browser_sessions_schema_has_no_plaintext_csrf_column(self):
+        with closing(sqlite3.connect(self.store.database_path)) as connection:
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(browser_sessions)")
+            }
+
+        self.assertIn("csrf_digest", columns)
+        self.assertNotIn("csrf_token", columns)
 
     def test_browser_session_expires(self):
         now = time.time()
