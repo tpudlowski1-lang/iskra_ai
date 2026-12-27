@@ -76,7 +76,7 @@ class BrowserSessionSecurityTests(unittest.TestCase):
 
     def test_login_csrf_uses_configured_store_signing_secret(self):
         response = self.login()
-        cookie = self.client.get_cookie("__Host-iskra_session")
+        cookie = self.client.get_cookie("__Host-iskra_session", domain="iskra.test", path="/")
         self.assertIsNotNone(cookie)
         self.assertEqual(
             response.get_json()["csrf_token"],
