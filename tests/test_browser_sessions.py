@@ -83,6 +83,19 @@ class BrowserSessionSecurityTests(unittest.TestCase):
             self.store.issue_browser_csrf_token(cookie.value),
         )
 
+    def test_missing_csrf_signing_secret_fails_closed(self):
+        database = os.path.join(self.temp_dir.name, "no-secret", "credentials.sqlite3")
+        self.app.config["ISKRA_CREDENTIAL_STORE"] = SQLiteCredentialStore(database)
+        response = self.client.post(
+            "/api/browser/session",
+            json={},
+            headers={"Authorization": f"Bearer {self.issued.token}"},
+            base_url=self.base_url,
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json()["error"], "credential_store_unavailable")
+        self.assertNotIn("__Host-iskra_session=", response.headers.get("Set-Cookie", ""))
+
     def test_cookie_mutation_requires_csrf_and_same_origin(self):
         self.login()
         csrf = self.refresh_csrf()
