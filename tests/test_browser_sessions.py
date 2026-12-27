@@ -1,5 +1,6 @@
 import base64
 import os
+import secrets
 import tempfile
 import time
 import unittest
@@ -16,7 +17,7 @@ class BrowserSessionSecurityTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         database = os.path.join(self.temp_dir.name, "private", "credentials.sqlite3")
-        self.store = SQLiteCredentialStore(database)
+        self.store = SQLiteCredentialStore(database, csrf_secret=secrets.token_hex(32))
         self.principal = Principal("tenant-owner", "tenant-blue", frozenset({"admin"}))
         self.issued = self.store.issue(self.principal)
         self.app = Flask(__name__)
@@ -72,6 +73,15 @@ class BrowserSessionSecurityTests(unittest.TestCase):
         session = self.client.get("/api/tenant/session", base_url=self.base_url)
         self.assertEqual(session.status_code, 200)
         self.assertEqual(session.get_json()["tenant_id"], "tenant-blue")
+
+    def test_login_csrf_uses_configured_store_signing_secret(self):
+        response = self.login()
+        cookie = self.client.get_cookie("__Host-iskra_session")
+        self.assertIsNotNone(cookie)
+        self.assertEqual(
+            response.get_json()["csrf_token"],
+            self.store.issue_browser_csrf_token(cookie.value),
+        )
 
     def test_cookie_mutation_requires_csrf_and_same_origin(self):
         self.login()
