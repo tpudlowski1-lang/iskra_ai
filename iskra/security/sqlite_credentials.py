@@ -5,7 +5,9 @@ single-instance backend; use PostgreSQL before running multiple app instances.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+import base64
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -45,7 +47,13 @@ class SQLiteCredentialStore:
     TENANT_DEFAULT_CREDENTIAL_TTL_SECONDS = 90 * 24 * 60 * 60
     TENANT_MAX_CREDENTIAL_TTL_SECONDS = 365 * 24 * 60 * 60
 
-    def __init__(self, database_path):
+    def __init__(self, database_path, csrf_secret=None):
+        configured_secret = csrf_secret if csrf_secret is not None else os.environ.get("ISKRA_CSRF_HMAC_SECRET")
+        if isinstance(configured_secret, str):
+            configured_secret = configured_secret.encode("utf-8")
+        if configured_secret is not None and (not isinstance(configured_secret, bytes) or len(configured_secret) < 32):
+            raise ValueError("ISKRA_CSRF_HMAC_SECRET must contain at least 32 bytes")
+        self._csrf_secret = configured_secret
         if not isinstance(database_path, str) or not database_path.strip():
             raise ValueError("database_path musi być niepustą ścieżką")
         if database_path == ":memory:":
@@ -328,6 +336,19 @@ class SQLiteCredentialStore:
     def authenticate(self, token, now=None):
         authenticated = self.authenticate_with_metadata(token, now=now)
         return authenticated[0] if authenticated is not None else None
+
+    def issue_browser_csrf_token(self, session_token):
+        """Derive a stable CSRF token with the configured server-side secret."""
+        if self._csrf_secret is None:
+            raise CredentialStoreUnavailable("CSRF signing secret is not configured")
+        if not isinstance(session_token, str) or len(session_token) < 32 or len(session_token) > 512:
+            raise ValueError("Invalid browser session token")
+        digest = hmac.new(
+            self._csrf_secret,
+            b"iskra-browser-csrf-v1:" + session_token.encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+        return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
     def create_browser_session(self, principal, credential_id, session_token,
                                csrf_token, expires_at):
