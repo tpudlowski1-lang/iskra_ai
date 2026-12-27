@@ -145,9 +145,9 @@ def create_api_blueprint(
         if not isinstance(payload, dict) or payload:
             return jsonify({"error": "invalid_session_payload"}), 400
         session_token = secrets.token_urlsafe(48)
-        csrf_token = store.issue_browser_csrf_token(session_token)
         expires_at = time.time() + 8 * 60 * 60
         try:
+            csrf_token = store.issue_browser_csrf_token(session_token)
             expires_at = store.create_browser_session(
                 principal, credential_id, session_token, csrf_token, expires_at
             )
@@ -188,8 +188,8 @@ def create_api_blueprint(
             return jsonify({"error": "browser_session_required"}), 401
         csrf_token = request.environ.get(BROWSER_SESSION_CSRF_TOKEN_ENV_KEY)
         if not csrf_token:
-            csrf_token = store.issue_browser_csrf_token(session_token)
             try:
+                csrf_token = store.issue_browser_csrf_token(session_token)
                 if not store.rotate_browser_session_csrf(session_token, csrf_token):
                     return jsonify({"error": "browser_session_expired"}), 401
             except CredentialStoreUnavailable:
