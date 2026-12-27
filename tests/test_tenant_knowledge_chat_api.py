@@ -380,5 +380,34 @@ class TenantKnowledgeChatApiTests(unittest.TestCase):
         self.assertIn(self.alpha_doc["document_id"], [c["document_id"] for c in response.get_json()["citations"]])
         self.assertNotIn(self.beta_doc["document_id"], [s["document_id"] for s in self.router.calls[-1][0]["sources"]])
 
+
+    def test_retrieval_uses_only_two_prior_user_turns_and_keeps_current_question(self):
+        captured = []
+        original_search = self.document_service.search_documents
+
+        def capture_query(principal, query, limit=5):
+            captured.append(query)
+            return original_search(principal, query, limit=limit)
+
+        self.document_service.search_documents = capture_query
+        history = [
+            {"role": "user", "content": "oldest unrelated phrase"},
+            {"role": "assistant", "content": "BETA-PRIVATE-CODE must not become a search term"},
+            {"role": "user", "content": "middle context"},
+            {"role": "assistant", "content": "another BETA-PRIVATE-CODE mention"},
+            {"role": "user", "content": "ALPHA-SECRET recent context"},
+        ]
+        response = self.client.post(
+            "/api/tenant/chat",
+            headers=self.auth("alpha-member-token"),
+            json={"question": "A kto?", "conversation": history},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0], "A kto? middle context ALPHA-SECRET recent context")
+        self.assertLessEqual(len(captured[0]), KnowledgeChatService.MAX_QUESTION_CHARS)
+        self.assertNotIn("oldest unrelated", captured[0])
+        self.assertNotIn("BETA-PRIVATE-CODE", captured[0])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
